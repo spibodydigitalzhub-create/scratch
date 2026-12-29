@@ -1,0 +1,9 @@
+README.md
+migrations.sql
+.env.example
+.gitignore
+dev
+tools
+browser-worker
+main.go
+generate_icons.py
