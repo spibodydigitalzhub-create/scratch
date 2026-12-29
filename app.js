@@ -228,9 +228,11 @@ function landing() {
       <div class="hero-proof"><div><b>24/7</b><span>Works while you sleep</span></div><div><b>1</b><span>Second self, every part of life</span></div><div><b>100%</b><span>Approval before action</span></div></div>
     </div>
     <div class="card person-stage hero-card">
-      <span class="float-chip fc1">${icon("call",15)} Voice call ready</span>
-      <span class="float-chip fc2">${icon("check",15)} Approval first</span>
-      <span class="float-chip fc3">${icon("globe",15)} Browser working</span>
+      <div class="hero-chips" aria-label="Scratch highlights">
+        <span class="float-chip">${icon("call",15)} Voice call ready</span>
+        <span class="float-chip">${icon("check",15)} Approval first</span>
+        <span class="float-chip">${icon("globe",15)} Browser working</span>
+      </div>
       <div class="aura">${personSVG(S.person, S.emotion)}</div>
       <div><h3>${esc(S.personName)} is here with you</h3><p class="muted" style="margin:0">Knows when you are sad. Celebrates when you are happy. Works when you rest.</p></div>
       <div class="row">${Object.entries(PEOPLE).map(([k,v])=>`<button class="btn small ${S.person===k?"primary":""}" data-person="${k}">${v.label}</button>`).join("")}</div>
@@ -354,7 +356,7 @@ function homeView() {
   <section class="card home-hero">
     <div class="row" style="position:relative;z-index:1">
       <div class="aura">${personSVG(S.person,S.emotion)}</div>
-      <div style="flex:1;min-width:180px">
+      <div class="home-hero-text">
         <div class="eyebrow">${S.localMode?"Device mode":esc(S.user?.plan||"free")+" plan"}</div>
         <h2 style="font-size:26px">${esc(greeting())}</h2>
         <p class="muted" style="margin:0">${esc(S.personName)} is ${S.emotion==="sad"?"concerned for you":S.emotion==="happy"?"happy with you":"here with you"}, working for you around the clock.</p>
@@ -1141,7 +1143,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `${logoSVG(38)}<div style="flex:1"><b>New Scratch version ready</b><div class="muted small">Update now for the latest fixes.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load the fixed design. Your data stays safe.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
@@ -1151,7 +1153,9 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.register("/sw.js?v=7", {updateViaCache:"none"});
+    reg.update().catch(()=>{});
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
     reg.addEventListener("updatefound", () => {
       const worker = reg.installing; if (!worker) return;

@@ -1,9 +1,9 @@
 /* Scratch PWA service worker.
    Offline app shell only. API, auth and private data are NEVER cached. */
-const VERSION = "v6"; /* redesign + login fix: force fresh shell */
+const VERSION = "v7"; /* phone layout fix: versioned shell, code is network-first */
 const CACHE = "scratch-public-" + VERSION;
 const SHELL = [
-  "/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest",
+  "/", "/index.html", "/styles.css?v=7", "/app.js?v=7", "/manifest.webmanifest",
   "/assets/logo.svg", "/assets/icon.svg", "/assets/og-image.png",
   "/assets/icons/icon-192.png", "/assets/icons/icon-512.png",
   "/assets/icons/icon-maskable-192.png", "/assets/icons/icon-maskable-512.png",
@@ -45,7 +45,22 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  /* Static shell assets: stale-while-revalidate for speed + fresh updates. */
+  /* Code (HTML/CSS/JS): network-first so a phone can never mix old CSS with new JS.
+     Cache is only the offline fallback, and it is one versioned set. */
+  if (/\.(?:css|js)$/.test(url.pathname) || url.pathname === "/index.html") {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(e.request, {ignoreSearch:true}))
+    );
+    return;
+  }
+
+  /* Images/icons/manifest: stale-while-revalidate for speed. */
   e.respondWith(
     caches.match(e.request).then((cached) => {
       const network = fetch(e.request).then((res) => {

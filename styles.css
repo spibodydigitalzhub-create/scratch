@@ -270,3 +270,97 @@ ul.ticks li::before{content:"";flex:none;width:19px;height:19px;margin-top:1px;b
 .card{padding:17px}.menu-row{padding:12px}.app{padding-bottom:104px}
 .float-chip{max-width:46%}
 h2{font-size:clamp(24px,4.6vw,38px)}
+
+/* ===== v7 phone-destruction fix: no overlap at 360px, compact professional ===== */
+html,body{overflow-x:clip;max-width:100%}
+img,svg,video{max-width:100%}
+*{min-width:0}
+.btn{white-space:normal;text-align:center;line-height:1.25}
+.input,select.input,textarea.input{font-size:16px} /* no iOS focus zoom */
+.grid2{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.grid3{grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr))}
+.item b,.menu-row b,.caption,.step-log,.browser-bar{overflow-wrap:anywhere}
+.chip{flex:none}
+.price-card.pro{margin-top:14px}
+.grid .price-card.pro{margin-top:14px}
+/* hero chips: in normal flow, can never cover the heading/text */
+.hero-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;position:relative;z-index:2;width:100%}
+.float-chip{position:static;animation:none;max-width:100%;white-space:nowrap}
+.hero-card{padding:22px 18px 24px}
+.hero-card h3,.hero-card p{position:relative;z-index:1}
+.aura{width:min(270px,72vw)}
+.home-hero-text{flex:1;min-width:0}
+.app-head h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-head .logo-mark{flex:none}
+.chat-list{padding-left:6px;padding-right:6px}
+.composer textarea{min-width:0}
+.update-banner{bottom:calc(92px + env(safe-area-inset-bottom))}
+#toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+
+@media(max-width:560px){
+  .wrap{padding:0 14px}
+  .app{padding:0 12px 104px}
+  /* top bar: one clean row at 360px */
+  .topbar-in{gap:6px;padding:9px 0}
+  .logo{font-size:16.5px;gap:7px}.logo .logo-mark{width:31px;height:31px}
+  .topbar .icon-btn{width:36px;height:36px}
+  .topbar .btn{white-space:nowrap;padding:8px 11px;min-height:38px;font-size:13.5px}
+  /* landing */
+  .hero{padding:30px 0 22px;gap:22px}
+  h1{font-size:40px}
+  .lead{font-size:15.5px;line-height:1.55}
+  .hero-cta{gap:9px}
+  .hero-cta .btn{flex:1 1 150px}
+  .btn.big{padding:13px 18px;font-size:15.5px;min-height:50px}
+  .hero-proof{gap:16px}
+  .hero-proof b{font-size:19px}
+  .section{padding:32px 0}
+  .card{padding:16px}
+  .price{font-size:42px}
+  /* auth */
+  .auth-wrap{margin:14px auto 44px}
+  .form-card{padding:20px 16px}
+  .auth-head .aura{width:104px}
+  .auth-head h2{font-size:26px}
+  /* app shell */
+  .app-head{gap:8px;padding:10px 0}
+  .app-head h2{font-size:19px}
+  .bottom-nav{width:calc(100% - 14px);border-radius:21px;padding:6px}
+  .bottom-nav button{font-size:10.5px;padding:7px 1px 6px}
+  .menu-row{gap:10px;padding:11px}
+  .menu-row .ic{width:40px;height:40px;border-radius:12px}
+  .menu-row b{font-size:14.5px}
+  .menu-row span{font-size:12.5px}
+  /* home */
+  .home-hero{padding:17px}
+  .home-hero .aura{width:78px}
+  .home-hero h2{font-size:21px!important}
+  .home-hero .btn{flex:1 1 30%;padding:10px 8px;font-size:13.5px}
+  .tiles{gap:9px}
+  .tile{padding:13px 11px}
+  .feature-grid{grid-template-columns:repeat(3,1fr);gap:8px}
+  .feature-tile{padding:12px 4px;border-radius:15px}
+  .feature-tile .ic{width:36px;height:36px}
+  .feature-tile b{font-size:11.5px}
+  /* chat / call */
+  .msg{max-width:88%;font-size:14.5px;padding:10px 13px}
+  .composer{bottom:calc(86px + env(safe-area-inset-bottom));padding:6px;border-radius:21px}
+  .composer .icon-btn{width:38px;height:38px}
+  .composer .btn.primary{padding:10px 13px}
+  .call-stage{padding-top:16px}
+  .call-stage .aura{width:min(290px,80vw)}
+  .call-stage h2{font-size:27px}
+  .call-actions .btn{flex:1 1 30%;padding:12px 10px;font-size:14px}
+  .caption{padding:13px;font-size:14.5px}
+  /* browser / work / documents / goals / money / privacy / billing */
+  .viewport{aspect-ratio:4/3;border-radius:17px}
+  .stat-grid{gap:9px}
+  .stat-grid .price{font-size:24px!important}
+  .item{padding:13px}
+  .item .row .btn{flex:1 1 auto}
+  .install-card{flex-direction:column;align-items:flex-start;padding:15px}
+  .install-card .logo-mark{width:48px;height:48px}
+  .modal{padding:19px;border-radius:22px}
+  .update-banner{gap:9px;padding:12px}
+  .update-banner .btn{padding:8px 12px}
+}
