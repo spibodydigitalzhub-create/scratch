@@ -370,8 +370,8 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_email", "Please enter a valid email address.")
 		return
 	}
-	if len(in.Password) < 10 {
-		fail(w, 400, "weak_password", "Password must be at least 10 characters.")
+	if len(in.Password) < 8 {
+		fail(w, 400, "weak_password", "Password must be at least 8 characters. Longer is stronger.")
 		return
 	}
 	if !requireDB(w, r) {
@@ -547,8 +547,8 @@ func handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &in) {
 		return
 	}
-	if in.Token == "" || len(in.Password) < 10 {
-		fail(w, 400, "invalid_reset", "Reset link is invalid, or password is under 10 characters.")
+	if in.Token == "" || len(in.Password) < 8 {
+		fail(w, 400, "invalid_reset", "Reset link is invalid, or password is under 8 characters.")
 		return
 	}
 	if !requireDB(w, r) {

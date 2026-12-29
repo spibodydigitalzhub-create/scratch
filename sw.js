@@ -1,6 +1,6 @@
 /* Scratch PWA service worker.
    Offline app shell only. API, auth and private data are NEVER cached. */
-const VERSION = "v2";
+const VERSION = "v4";
 const CACHE = "scratch-public-" + VERSION;
 const SHELL = [
   "/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest",
@@ -14,7 +14,7 @@ const SHELL = [
 
 self.addEventListener("install", (e) => {
   /* Do not skipWaiting automatically: the page shows an update prompt first. */
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u))))); /* one missing asset never blocks install */
 });
 
 self.addEventListener("activate", (e) => {

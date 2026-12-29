@@ -26,6 +26,21 @@ const ICONS = {
 };
 const icon = (name, size=20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]||ICONS.home}"/></svg>`;
 
+
+/* Inline logo: displays even if assets/ upload is imperfect. No broken image icons. */
+const logoSVG = (size=34) => `<svg class="logo-mark" width="${size}" height="${size}" viewBox="0 0 512 512" role="img" aria-label="Scratch logo"><rect width="512" height="512" rx="112" fill="#0b0b0f"/><path d="M352 158 C330 104 272 88 226 104 C164 126 146 182 178 224 C204 258 252 264 296 280 C352 300 374 342 348 392 C322 442 252 456 202 430 C166 412 148 384 146 350" fill="none" stroke="#ff7a1a" stroke-width="56" stroke-linecap="round"/><path d="M196 300 L332 198" stroke="#0b0b0f" stroke-width="15" stroke-linecap="round"/><circle cx="360" cy="138" r="36" fill="#ffffff"/><circle cx="146" cy="350" r="24" fill="#ffffff"/></svg>`;
+/* Any image that fails (attachment, screenshot) becomes a clean placeholder, never a broken icon. */
+addEventListener("error", (e) => {
+  const t = e.target;
+  if (t && t.tagName === "IMG" && !t.dataset.fallbackDone) {
+    t.dataset.fallbackDone = "1";
+    const span = document.createElement("span");
+    span.className = "img-fallback";
+    span.innerHTML = logoSVG(34);
+    t.replaceWith(span);
+  }
+}, true);
+
 const PEOPLE = {
   woman:{label:"Woman", skin:"#8a5a3b", hair:"#17110d", cloth:"#ff7a1a", style:"braids"},
   man:{label:"Man", skin:"#7a4a2d", hair:"#120d0a", cloth:"#1d1d28", style:"short"},
@@ -124,12 +139,12 @@ function installDismissed() {
 }
 function installCard(always=false) {
   if (isStandalone()) return always
-    ? `<div class="install-card"><img src="/assets/logo.svg" alt=""><div><h3>Scratch is installed</h3><p class="muted small">You are using the installed app. Long-press the Scratch icon for Chat, Call and Browser shortcuts.</p></div></div>` : "";
+    ? `<div class="install-card">${logoSVG(54)}<div><h3>Scratch is installed</h3><p class="muted small">You are using the installed app. Long-press the Scratch icon for Chat, Call and Browser shortcuts.</p></div></div>` : "";
   if (!always && installDismissed()) return "";
   const canPrompt = !!window.__scratchInstallPrompt;
   if (!canPrompt && !isIOS() && !always) return "";
   return `<div class="install-card">
-    <img src="/assets/logo.svg" alt="Scratch logo">
+    ${logoSVG(54)}
     <div style="flex:1;min-width:200px">
       <h3>Install Scratch</h3>
       <p class="muted small">Add Scratch to your home screen. Faster opening, full-screen, works offline for the shell, Chat / Call / Browser shortcuts.</p>
@@ -162,7 +177,7 @@ async function promptInstall() {
 /* ---------- landing / auth ---------- */
 function topbar() {
   return `<header class="topbar"><div class="wrap topbar-in">
-    <a class="logo" href="#" data-act="landing"><img src="/assets/logo.svg" alt=""><span>Scratch<small>by Spibody Digitalz Hub</small></span></a>
+    <a class="logo" href="#" data-act="landing">${logoSVG(34)}<span>Scratch<small>by Spibody Digitalz Hub</small></span></a>
     <div class="spacer"></div>
     <button class="icon-btn" data-act="theme" aria-label="Toggle theme">${icon("sun")}</button>
     <button class="btn ghost" data-act="login">Log in</button>
@@ -215,20 +230,20 @@ function landing() {
   <section class="section"><div class="card"><h2>Honest AI. Owner in control.</h2>
     <p class="muted">Scratch is an AI second self, not a human and not you. It never sends, posts, submits, buys or deletes without your exact approval. Read our <a href="#" data-act="privacy-page">Privacy Policy</a> and <a href="#" data-act="terms-page">Terms</a>.</p></div>
   </section></main>
-  <footer class="footer"><div class="wrap row between"><span class="row"><img src="/assets/logo.svg" width="28" height="28" style="border-radius:8px" alt=""> Scratch, by Spibody Digitalz Hub</span><span>Aedificans ex nihilo — building from scratch.</span></div></footer>`;
+  <footer class="footer"><div class="wrap row between"><span class="row">${logoSVG(28)} Scratch, by Spibody Digitalz Hub</span><span>Aedificans ex nihilo — building from scratch.</span></div></footer>`;
 }
 function authView(mode) {
   const isReg = mode==="register", isReset = mode==="reset", isConfirm = mode==="reset-confirm";
   const title = isReg ? "Create your Scratch" : isReset ? "Reset password" : isConfirm ? "Set new password" : "Welcome back";
   return `${topbar()}<main class="wrap"><div class="card form-card">
     <button class="btn ghost small" data-act="back">${icon("back",16)} Back</button>
-    <div class="person-stage" style="margin-top:10px"><img src="/assets/logo.svg" width="64" height="64" style="border-radius:18px" alt="Scratch logo"><div class="aura" style="width:150px">${personSVG(S.person,"calm")}</div>
+    <div class="person-stage" style="margin-top:10px">${logoSVG(64)}<div class="aura" style="width:150px">${personSVG(S.person,"calm")}</div>
     <h2>${title}</h2><p class="muted" style="margin:0">${isReg?"Your second self starts here. Free forever plan available.":"Scratch kept your place."}</p></div>
     <div id="auth-error"></div>
     <form id="auth-form" data-mode="${mode}">
       ${isReg?`<label class="field">Your name<input class="input" name="name" autocomplete="name" required minlength="2" placeholder="What should Scratch call you?"></label>`:""}
       ${!isConfirm?`<label class="field">Email<input class="input" name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>`:""}
-      ${!isReset?`<label class="field">${isConfirm?"New password":"Password"}<input class="input" name="password" type="password" autocomplete="${isReg||isConfirm?"new-password":"current-password"}" required minlength="10" placeholder="At least 10 characters"></label>`:""}
+      ${!isReset?`<label class="field">${isConfirm?"New password":"Password"}<input class="input" name="password" type="password" autocomplete="${isReg||isConfirm?"new-password":"current-password"}" required ${isReg||isConfirm?`minlength="8" placeholder="At least 8 characters"`:`placeholder="Your password"`}>${isReg||isConfirm?`<span class="muted small">At least 8 characters. Longer is stronger.</span>`:""}</label>`:""}
       <button class="btn primary" style="width:100%" type="submit">${isReg?"Create account":isReset?"Send reset link":isConfirm?"Update password":"Log in"}</button>
     </form>
     <p class="muted small" style="text-align:center">
@@ -275,8 +290,8 @@ function shell(content, title) {
   const nav = [["home","home","Home"],["chat","chat","Talk"],["menu","menu","Menu"],["work","work","Work"],["profile","user","Profile"]];
   return `<div class="app">
     <header class="app-head">
-      ${view!=="home"?`<button class="icon-btn" data-act="back" aria-label="Back">${icon("back")}</button>`:`<img src="/assets/logo.svg" width="34" height="34" style="border-radius:10px" alt="">`}
-      <h2>${esc(title||TITLES[view]||"Scratch")}</h2>${view!=="home"?`<img src="/assets/logo.svg" width="30" height="30" style="border-radius:9px" alt="">`:""}
+      ${view!=="home"?`<button class="icon-btn" data-act="back" aria-label="Back">${icon("back")}</button>`:`${logoSVG(34)}`}
+      <h2>${esc(title||TITLES[view]||"Scratch")}</h2>${view!=="home"?`${logoSVG(30)}`:""}
       <button class="icon-btn" data-act="theme" aria-label="Toggle theme">${icon("sun")}</button>
     </header>
     ${content}
@@ -848,7 +863,7 @@ function bind() {
     }
     if (act==="install-app") { if (isIOS() && !window.__scratchInstallPrompt) act="install-ios"; else await promptInstall(); }
     if (act==="install-dismiss") { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); render(); }
-    if (act==="install-ios") modal(`<div style="text-align:center"><img src="/assets/logo.svg" width="72" height="72" style="border-radius:20px" alt="Scratch logo">
+    if (act==="install-ios") modal(`<div style="text-align:center">${logoSVG(72)}
       <h3 style="margin-top:12px">Install Scratch on iPhone</h3></div>
       <ol class="muted" style="line-height:1.9;padding-left:22px">
         <li>Open Scratch in <b>Safari</b>.</li>
@@ -1063,7 +1078,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `<img src="/assets/logo.svg" alt=""><div style="flex:1"><b>New Scratch version ready</b><div class="muted small">Update now for the latest fixes.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1"><b>New Scratch version ready</b><div class="muted small">Update now for the latest fixes.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
