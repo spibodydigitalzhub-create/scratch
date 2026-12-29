@@ -1,0 +1,61 @@
+/* Scratch PWA service worker.
+   Offline app shell only. API, auth and private data are NEVER cached. */
+const VERSION = "v2";
+const CACHE = "scratch-public-" + VERSION;
+const SHELL = [
+  "/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest",
+  "/assets/logo.svg", "/assets/icon.svg", "/assets/og-image.png",
+  "/assets/icons/icon-192.png", "/assets/icons/icon-512.png",
+  "/assets/icons/icon-maskable-192.png", "/assets/icons/icon-maskable-512.png",
+  "/assets/icons/apple-touch-icon.png", "/assets/icons/favicon-32.png",
+  "/assets/icons/shortcut-chat.png", "/assets/icons/shortcut-call.png",
+  "/assets/icons/shortcut-browser.png"
+];
+
+self.addEventListener("install", (e) => {
+  /* Do not skipWaiting automatically: the page shows an update prompt first. */
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  /* Never cache API, auth, uploads or any non-GET: private data stays live. */
+  if (url.pathname.startsWith("/api/") || e.request.method !== "GET") return;
+  if (url.origin !== self.location.origin) return;
+
+  /* Page navigations: network first, offline shell fallback. */
+  if (e.request.mode === "navigate") {
+    e.respondWith(
+      fetch(e.request).catch(() =>
+        caches.match("/index.html").then((hit) => hit || caches.match("/"))
+      )
+    );
+    return;
+  }
+
+  /* Static shell assets: stale-while-revalidate for speed + fresh updates. */
+  e.respondWith(
+    caches.match(e.request).then((cached) => {
+      const network = fetch(e.request).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => cached);
+      return cached || network;
+    })
+  );
+});

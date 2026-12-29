@@ -1,0 +1,28 @@
+{
+  "name": "Scratch — Your second self",
+  "short_name": "Scratch",
+  "description": "Your second self. Built from scratch. Working while you sleep. By Spibody Digitalz Hub.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#ff7a1a",
+  "background_color": "#0b0b0f",
+  "categories": ["productivity", "utilities", "lifestyle"],
+  "icons": [
+    { "src": "/assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/assets/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Chat with Scratch", "short_name": "Chat", "description": "Open chat", "url": "/?go=chat",
+      "icons": [{ "src": "/assets/icons/shortcut-chat.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Call Scratch", "short_name": "Call", "description": "Open voice call", "url": "/?go=call",
+      "icons": [{ "src": "/assets/icons/shortcut-call.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Cloud Browser", "short_name": "Browser", "description": "Task Scratch in the browser", "url": "/?go=browser",
+      "icons": [{ "src": "/assets/icons/shortcut-browser.png", "sizes": "96x96", "type": "image/png" }] }
+  ]
+}
