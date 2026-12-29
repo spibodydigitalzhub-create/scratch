@@ -45,36 +45,79 @@ addEventListener("error", (e) => {
 }, true);
 
 const PEOPLE = {
-  woman:{label:"Woman", skin:"#8a5a3b", hair:"#17110d", cloth:"#ff7a1a", style:"braids"},
-  man:{label:"Man", skin:"#7a4a2d", hair:"#120d0a", cloth:"#1d1d28", style:"short"},
-  neutral:{label:"Neutral", skin:"#9c6a44", hair:"#241610", cloth:"#fff", style:"curly"}
+  woman:{label:"Woman", skin:"#8a5636", skinLight:"#a9714a", skinShadow:"#6e4025", hair:"#17100b", hairLight:"#3a2618", cloth:"#23232c", style:"waves"},
+  man:{label:"Man", skin:"#7c4c2c", skinLight:"#99643c", skinShadow:"#5f3820", hair:"#100b08", hairLight:"#2c1e13", cloth:"#1b1b22", style:"crop"},
+  neutral:{label:"Neutral", skin:"#96633e", skinLight:"#b38055", skinShadow:"#774a2a", hair:"#20140d", hairLight:"#45301d", cloth:"#2a2a33", style:"curls"}
 };
+/* Serious, elegant illustrated presence — refined portrait, calm premium
+   lighting, subtle breathing/blink/mouth. Never childish cartoon. */
 function personSVG(kind="woman", emotion="calm", speaking=false, cls="person") {
   const p = PEOPLE[kind] || PEOPLE.woman;
-  const mouth = emotion==="happy" ? "M92 138 Q110 154 128 138" : emotion==="sad" ? "M94 148 Q110 136 126 148" : "M96 142 Q110 150 124 142";
-  const browY = emotion==="sad" ? 92 : emotion==="happy" ? 86 : 89;
-  const hair = p.style==="braids"
-    ? `<path d="M58 92 C52 34 84 18 110 18 C140 18 166 40 162 96 L150 150 L138 96 C136 62 128 48 110 48 C90 48 80 64 78 98 L68 150 Z" fill="${p.hair}"/>`
-    : p.style==="curly"
-    ? `<circle cx="72" cy="58" r="24" fill="${p.hair}"/><circle cx="104" cy="40" r="28" fill="${p.hair}"/><circle cx="140" cy="56" r="24" fill="${p.hair}"/><circle cx="154" cy="84" r="18" fill="${p.hair}"/><circle cx="62" cy="86" r="18" fill="${p.hair}"/>`
-    : `<path d="M62 84 C64 38 86 24 110 24 C136 24 156 42 158 84 C146 58 132 48 110 48 C88 48 72 60 62 84Z" fill="${p.hair}"/>`;
+  const id = kind + (speaking ? "-s" : "");
+  const mouth = emotion==="happy" ? "M94 146 Q110 158 126 146" : emotion==="sad" ? "M96 154 Q110 145 124 154" : "M97 149 Q110 155 123 149";
+  const browY = emotion==="sad" ? 96 : emotion==="happy" ? 90 : 93;
+  const hairBack = p.style==="waves"
+    ? `<path d="M52 210 C44 130 48 66 74 38 C92 19 128 19 146 38 C172 66 176 130 168 210 L138 210 C146 160 148 118 142 88 C136 58 124 46 110 46 C96 46 84 58 78 88 C72 118 74 160 82 210Z" fill="url(#hair-${id})"/>`
+    : p.style==="curls"
+    ? `<circle cx="66" cy="76" r="27" fill="url(#hair-${id})"/><circle cx="88" cy="48" r="30" fill="url(#hair-${id})"/><circle cx="122" cy="42" r="31" fill="url(#hair-${id})"/><circle cx="150" cy="66" r="27" fill="url(#hair-${id})"/><circle cx="158" cy="98" r="20" fill="url(#hair-${id})"/><circle cx="62" cy="104" r="20" fill="url(#hair-${id})"/>`
+    : "";
+  const hairTop = p.style==="waves"
+    ? `<path d="M66 92 C64 46 84 28 110 28 C136 28 156 46 154 92 C148 60 134 44 112 43 C88 42 72 60 66 92Z" fill="url(#hair-${id})"/>
+       <path d="M78 52 C90 38 108 34 122 40" stroke="${p.hairLight}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8"/>`
+    : p.style==="curls"
+    ? `<path d="M64 84 C70 48 88 34 110 34 C132 34 150 48 156 84 C144 58 128 48 110 48 C92 48 76 58 64 84Z" fill="url(#hair-${id})"/>`
+    : `<path d="M64 88 C66 42 86 26 110 26 C134 26 154 42 156 88 C150 56 134 44 110 44 C86 44 70 56 64 88Z" fill="url(#hair-${id})"/>
+       <path d="M74 50 C88 36 112 32 130 40" stroke="${p.hairLight}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".75"/>`;
+  const beard = p.style==="crop"
+    ? `<path d="M76 128 C80 162 94 176 110 176 C126 176 140 162 144 128 C138 152 126 162 110 162 C94 162 82 152 76 128Z" fill="${p.hair}" opacity=".88"/>` : "";
+  const earrings = p.style==="waves"
+    ? `<circle cx="61" cy="128" r="4" fill="#e8b25a"/><circle cx="159" cy="128" r="4" fill="#e8b25a"/>` : "";
   return `<svg class="${cls} ${speaking?"speaking":""}" viewBox="0 0 220 220" role="img" aria-label="Scratch person">
-    <path d="M38 220 C44 178 74 164 110 164 C146 164 176 178 182 220Z" fill="${p.cloth}"/>
-    <path d="M92 166 L110 196 L128 166 L118 160 L110 172 L102 160Z" fill="#fff" opacity=".92"/>
-    <rect x="98" y="140" width="24" height="34" rx="10" fill="${p.skin}"/>
-    <ellipse cx="110" cy="104" rx="52" ry="58" fill="${p.skin}"/>
-    ${hair}
-    <path d="M76 ${browY} Q88 ${browY-6} 100 ${browY}" stroke="#241610" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <path d="M120 ${browY} Q132 ${browY-6} 144 ${browY}" stroke="#241610" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <ellipse cx="88" cy="106" rx="10" ry="7" fill="#fff"/><ellipse cx="132" cy="106" rx="10" ry="7" fill="#fff"/>
-    <circle cx="88" cy="106" r="4" fill="#17110d"/><circle cx="132" cy="106" r="4" fill="#17110d"/>
-    <ellipse class="lid" cx="88" cy="106" rx="11" ry="8" fill="${p.skin}"/><ellipse class="lid" cx="132" cy="106" rx="11" ry="8" fill="${p.skin}"/>
-    <path d="M110 112 Q104 126 112 130" stroke="#5d3822" stroke-width="4" fill="none" stroke-linecap="round"/>
-    <path class="mouth" d="${mouth}" stroke="#4a2417" stroke-width="6" fill="none" stroke-linecap="round"/>
-    <circle cx="72" cy="130" r="9" fill="#ff7a1a" opacity=".28"/><circle cx="148" cy="130" r="9" fill="#ff7a1a" opacity=".28"/>
+    <defs>
+      <radialGradient id="bg-${id}" cx="50%" cy="32%" r="75%">
+        <stop offset="0%" stop-color="#f26d0d" stop-opacity=".28"/><stop offset="62%" stop-color="#f26d0d" stop-opacity=".07"/><stop offset="100%" stop-color="#f26d0d" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="skin-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${p.skinLight}"/><stop offset="58%" stop-color="${p.skin}"/><stop offset="100%" stop-color="${p.skinShadow}"/>
+      </linearGradient>
+      <linearGradient id="hair-${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${p.hairLight}"/><stop offset="55%" stop-color="${p.hair}"/><stop offset="100%" stop-color="#0a0605"/>
+      </linearGradient>
+      <linearGradient id="cloth-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${p.cloth}"/><stop offset="100%" stop-color="#101016"/>
+      </linearGradient>
+    </defs>
+    <circle cx="110" cy="110" r="108" fill="url(#bg-${id})"/>
+    ${hairBack}
+    <path d="M28 220 C36 184 68 168 110 168 C152 168 184 184 192 220Z" fill="url(#cloth-${id})"/>
+    <path d="M84 172 L110 212 L136 172 L122 164 L110 184 L98 164Z" fill="#f4f1ec"/>
+    <path d="M84 172 L98 164 L110 184 L96 220 L70 220 C74 198 78 184 84 172Z" fill="#15151c"/>
+    <path d="M136 172 L122 164 L110 184 L124 220 L150 220 C146 198 142 184 136 172Z" fill="#15151c"/>
+    <rect x="97" y="142" width="26" height="36" rx="11" fill="${p.skinShadow}"/>
+    <ellipse cx="61" cy="112" rx="9" ry="14" fill="url(#skin-${id})"/>
+    <ellipse cx="159" cy="112" rx="9" ry="14" fill="url(#skin-${id})"/>
+    <path d="M110 34 C142 34 158 62 156 104 C154 142 136 172 110 172 C84 172 66 142 64 104 C62 62 78 34 110 34Z" fill="url(#skin-${id})"/>
+    <ellipse cx="86" cy="128" rx="15" ry="10" fill="#ffffff" opacity=".07"/>
+    <ellipse cx="134" cy="128" rx="15" ry="10" fill="#ffffff" opacity=".07"/>
+    ${beard}
+    ${hairTop}
+    <path d="M74 ${browY} Q87 ${browY-6} 100 ${browY-1}" stroke="#241408" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    <path d="M120 ${browY-1} Q133 ${browY-6} 146 ${browY}" stroke="#241408" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    <path d="M76 108 Q87 100 99 108 Q87 114 76 108Z" fill="#fff"/>
+    <path d="M121 108 Q133 100 144 108 Q133 114 121 108Z" fill="#fff"/>
+    <circle cx="88" cy="107" r="5.2" fill="#3a2110"/><circle cx="132" cy="107" r="5.2" fill="#3a2110"/>
+    <circle cx="88" cy="107" r="2.4" fill="#0d0704"/><circle cx="132" cy="107" r="2.4" fill="#0d0704"/>
+    <circle cx="90" cy="105" r="1.5" fill="#fff"/><circle cx="134" cy="105" r="1.5" fill="#fff"/>
+    <path d="M76 108 Q87 99 99 108" stroke="#1d1007" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M121 108 Q133 99 144 108" stroke="#1d1007" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <ellipse class="lid" cx="88" cy="107" rx="12" ry="8" fill="${p.skin}"/>
+    <ellipse class="lid" cx="132" cy="107" rx="12" ry="8" fill="${p.skin}"/>
+    <path d="M110 112 C107 124 105 131 108 136 C110 139 114 139 116 137" stroke="${p.skinShadow}" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+    <path class="mouth" d="${mouth}" stroke="#5a2d1c" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M98 145 Q110 141 122 145" stroke="#8a4a30" stroke-width="3" fill="none" stroke-linecap="round" opacity=".65"/>
+    ${earrings}
   </svg>`;
 }
-
 /* ---------- state ---------- */
 const LS_KEY = "scratch_public_v1";
 const blank = () => ({
@@ -167,7 +210,7 @@ function go(next, push=true) {
   if (push && view !== next) viewStack.push(view);
   view = next; stopBrowserPoll(); render(); scrollTo({top:0});
 }
-function back() { if(view==="call" && callState?.active){ confirmModal("Leave call?","Scratch will stop talking and listening immediately.","Leave call",()=>{ endCallSilently(); back(); setTimeout(()=>feedbackPrompt("call"),350); }); return; } const prev = viewStack.pop() || (S.user||S.localMode ? "home" : "landing"); view = prev; stopBrowserPoll(); render(); scrollTo({top:0}); }
+function back() { if(view==="call" && callState?.active){ confirmModal("Leave call?","Scratch will stop talking and listening immediately.","Leave call",()=>{ endCallSilently(); back(); setTimeout(()=>feedbackPrompt("call"),350); }); return; } const prev = viewStack.pop() || (S.user||S.localMode ? "chat" : "landing"); view = prev; stopBrowserPoll(); render(); scrollTo({top:0}); }
 function contextString() {
   const bits = [];
   if (S.user) bits.push("Owner name: "+S.user.name);
@@ -217,7 +260,7 @@ function consumePendingGo() {
   if (target && ["chat","call","browser"].includes(target)) {
     localStorage.removeItem("scratch_pending_go"); return target;
   }
-  return "home";
+  return "chat";
 }
 async function promptInstall() {
   const prompt = window.__scratchInstallPrompt;
@@ -252,14 +295,8 @@ function landing() {
       </div>
       ${installCard()}
       <div class="trust">${[["call","Voice call"],["globe","Cloud browser"],["doc","Documents"],["goal","Goals + money"],["shield","Your approval first"]].map(([i,t])=>`<span class="chip">${icon(i,15)}${t}</span>`).join("")}</div>
-      <div class="hero-proof"><div><b>24/7</b><span>Works while you sleep</span></div><div><b>1</b><span>Second self, every part of life</span></div><div><b>100%</b><span>Approval before action</span></div></div>
     </div>
-    <div class="card person-stage hero-card">
-      <div class="hero-chips" aria-label="Scratch highlights">
-        <span class="float-chip">${icon("call",15)} Voice call ready</span>
-        <span class="float-chip">${icon("check",15)} Approval first</span>
-        <span class="float-chip">${icon("globe",15)} Browser working</span>
-      </div>
+    <div class="person-stage">
       <div class="aura">${personSVG(S.person, S.emotion)}</div>
       <div><h3>${esc(S.personName)} is here with you</h3><p class="muted" style="margin:0">Knows when you are sad. Celebrates when you are happy. Works when you rest.</p></div>
       <div class="row">${Object.entries(PEOPLE).map(([k,v])=>`<button class="btn small ${S.person===k?"primary":""}" data-person="${k}">${v.label}</button>`).join("")}</div>
@@ -360,58 +397,22 @@ const MENU = [
 const TITLES = {home:"Home",menu:"Menu",chat:"Chat",call:"Voice call",story:"Story",work:"Work",approvals:"Approvals",brief:"Morning brief",browser:"Cloud Browser",goals:"Goals",money:"Money",people:"People",memory:"Memory",documents:"Documents",connections:"Connections",settings:"Person & voice",privacy:"Privacy",billing:"Billing","theme-page":"Theme",profile:"Profile"};
 function shell(content, title) {
   const approvals = S.approvals.filter(a=>a.status==="waiting").length;
-  const nav = [["home","home","Home"],["chat","chat","Talk"],["menu","menu","Menu"],["work","work","Work"],["profile","user","Profile"]];
+  const nav = [["chat","chat","Chat"],["menu","menu","Menu"],["profile","user","Profile"]];
+  const head = view==="chat"
+    ? `<span class="chat-avatar">${personSVG(S.person,S.emotion)}</span>
+       <h2>${esc(S.personName)}<span class="sub">${S.settings.paused?"Paused":S.localMode?"Device mode · your second self":"Your second self · here with you"}</span></h2>
+       <button class="icon-btn" data-go="call" aria-label="Voice call">${icon("call")}</button>`
+    : `<button class="icon-btn" data-act="back" aria-label="Back">${icon("back")}</button>
+       <h2>${esc(title||TITLES[view]||"Scratch")}</h2>${logoSVG(30)}`;
   return `<div class="app">
-    <header class="app-head">
-      ${view!=="home"?`<button class="icon-btn" data-act="back" aria-label="Back">${icon("back")}</button>`:`${logoSVG(34)}`}
-      <h2>${esc(title||TITLES[view]||"Scratch")}</h2>${view!=="home"?`${logoSVG(30)}`:""}
+    <header class="app-head">${head}
       <button class="icon-btn" data-act="theme" aria-label="Toggle theme">${icon("sun")}</button>
     </header>
     ${content}
   </div>
   <nav class="bottom-nav" aria-label="Main">
-    ${nav.map(([v,i,label])=>`<button data-go="${v}" class="${view===v?"active":""}"><span class="ic">${icon(i,21)}</span>${label}${v==="work"&&approvals?`<span class="badge">${approvals}</span>`:""}</button>`).join("")}
+    ${nav.map(([v,i,label])=>`<button data-go="${v}" class="${view===v?"active":""}"><span class="ic">${icon(i,21)}</span>${label}${v==="menu"&&approvals?`<span class="badge">${approvals}</span>`:""}</button>`).join("")}
   </nav>`;
-}
-function homeView() {
-  const waiting = S.approvals.filter(a=>a.status==="waiting").length;
-  const openWork = S.work.filter(w=>w.status!=="done");
-  const next = waiting ? `${waiting} approval${waiting>1?"s":""} waiting for you` : openWork[0] ? openWork[0].title : "Tell Scratch your next goal";
-  const income = S.money.filter(m=>m.type==="income").reduce((a,m)=>a+ +m.amount,0);
-  const expense = S.money.filter(m=>m.type==="expense").reduce((a,m)=>a+ +m.amount,0);
-  return shell(`
-  <section class="card home-hero">
-    <div class="row" style="position:relative;z-index:1">
-      <div class="aura">${personSVG(S.person,S.emotion)}</div>
-      <div class="home-hero-text">
-        <div class="eyebrow">${S.localMode?"Device mode":esc(S.user?.plan||"free")+" plan"}</div>
-        <h2 style="font-size:26px">${esc(greeting())}</h2>
-        <p class="muted" style="margin:0">${esc(S.personName)} is ${S.emotion==="sad"?"concerned for you":S.emotion==="happy"?"happy with you":"here with you"}, working for you around the clock.</p>
-      </div>
-    </div>
-    ${S.settings.paused?`<div class="notice">Scratch is paused. <button class="btn small primary" data-act="pause">Resume</button></div>`:""}
-    <button class="next-step" data-go="${waiting?"approvals":openWork.length?"work":"goals"}" style="width:100%;text-align:left;cursor:pointer">${icon("bolt",20)}<span><b>Next best step</b><br><span class="muted">${esc(next)}</span></span></button>
-    <div class="row" style="margin-top:16px;position:relative;z-index:1">
-      <button class="btn primary" data-go="call">${icon("call",17)} Call Scratch</button>
-      <button class="btn" data-go="chat">${icon("chat",17)} Chat</button>
-      <button class="btn" data-go="browser">${icon("globe",17)} Browser task</button>
-    </div>
-  </section>
-  <div class="tiles">
-    <button class="tile" data-go="brief"><span class="ic">${icon("brief",21)}</span><b>Today</b><span>${openWork.length} open work · ${waiting} approvals</span></button>
-    <button class="tile" data-go="goals"><span class="ic">${icon("goal",21)}</span><b>Goals</b><span>${S.goals.length} goal${S.goals.length===1?"":"s"} tracked</span></button>
-    <button class="tile" data-go="money"><span class="ic">${icon("money",21)}</span><b>Money</b><span>${S.settings.hideMoney?"Hidden":moneyFmt(income-expense)} tracked net</span></button>
-    <button class="tile" data-go="documents"><span class="ic">${icon("doc",21)}</span><b>Documents</b><span>${S.documents.length} document${S.documents.length===1?"":"s"}</span></button>
-  </div>
-  <h3 style="margin:22px 0 10px">All features</h3>
-  <div class="feature-grid">${MENU.flatMap(([,items])=>items).map(([i,v,t])=>`<button class="feature-tile" data-go="${v}"><span class="ic">${icon(i,20)}</span><b>${t}</b></button>`).join("")}</div>
-  <h3 style="margin:22px 0 4px">Quick add</h3>
-  <div class="row">
-    <button class="btn small" data-quick="task">+ Task</button>
-    <button class="btn small" data-quick="goal">+ Goal</button>
-    <button class="btn small" data-quick="money">+ Money</button>
-    <button class="btn small" data-quick="document">+ Document</button>
-  </div>`);
 }
 function menuView() {
   return shell(`${installCard()}
@@ -422,7 +423,7 @@ function menuView() {
   `).join("")}</div>`);
 }
 function profileView() {
-  return shell(`<div class="card" style="margin-top:16px;text-align:center">
+  return shell(`<div style="margin-top:28px;text-align:center">
     <div class="aura" style="width:150px;margin:0 auto">${personSVG(S.person,S.emotion)}</div>
     <h2 style="margin-top:14px">${esc(S.user?.name || "Device owner")}</h2>
     <p class="muted">${esc(S.user?.email || "Device mode — data stays in this browser")} · ${esc(S.user?.plan || "free")} plan</p>
@@ -436,45 +437,238 @@ function profileView() {
 }
 
 /* ---------- chat ---------- */
+function cardHTML(m, i) {
+  const c = m.card; if (!c) return "";
+  const btn = a => {
+    let attrs = "";
+    if (a.go) attrs = `data-go="${a.go}"`;
+    else if (a.docOpen) attrs = `data-doc-open="${S.documents.findIndex(d=>d.id===a.docOpen)}"`;
+    else if (a.docExport) attrs = `data-doc-export="${S.documents.findIndex(d=>d.id===a.docExport)}"`;
+    else if (a.approve) attrs = `data-approve="${S.approvals.findIndex(x=>x.id===a.approve)}"`;
+    else if (a.reject) attrs = `data-reject="${S.approvals.findIndex(x=>x.id===a.reject)}"`;
+    else if (a.moneyConfirm) attrs = `data-money-confirm="${i}"`;
+    else if (a.moneyCancel) attrs = `data-money-cancel="${i}"`;
+    else if (a.prompt) attrs = `data-prompt="${esc(a.prompt)}"`;
+    return `<button class="btn small ${a.primary?"primary":""}" ${attrs}>${esc(a.label)}</button>`;
+  };
+  return `<div class="action-card"><div class="action-card-head">${icon(c.icon||"check",17)}<b>${esc(c.title)}</b></div>
+    ${c.body?`<p class="muted small" style="margin:6px 0 0;white-space:pre-wrap">${esc(c.body)}</p>`:""}
+    ${(c.actions||[]).length?`<div class="row" style="margin-top:12px">${c.actions.map(btn).join("")}</div>`:""}</div>`;
+}
+const SUGGESTIONS = ["Make my morning brief","Create a CV for me","Add a goal: land a paid remote role",
+  "I spent 20 cedis on transport","Tell me a story","Draft a message for approval","Open example.com","What can you do?"];
 function chatView() {
-  const msgs = S.chat.length ? S.chat : [{role:"assistant", content:`${greeting()}. I am ${S.personName}, your second self. Talk to me — what is on your mind?`, reactions:{}, placeholder:true}];
+  const empty = !S.chat.length;
+  const msgs = S.chat;
   return shell(`
+  ${empty?`<div class="chat-empty">
+      <div class="aura">${personSVG(S.person,S.emotion)}</div>
+      <h2>${esc(greeting())}</h2>
+      <p class="muted">I am ${esc(S.personName)}, your second self. Ask me to do work right here — documents, goals, money, tasks, stories, browsing, briefs. I prepare, you approve.</p>
+      <div class="suggest">${SUGGESTIONS.map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
+    </div>`:""}
   <div class="chat-list" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}${m.placeholder?"":`<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button>`}<div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
-  ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="msg-text">Thinking…</span></div>`:""}
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+  ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="typing"><i></i><i></i><i></i></span></div>`:""}
   </div>
-  <div class="row"><button class="btn small ghost" data-act="feedback">Leave a comment</button></div>
   ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row">${pendingAttachments.map((a,i)=>`<span class="chip">${esc(a.name)} <button data-att-remove="${i}" aria-label="Remove">×</button></span>`).join("")}</div>
   <form class="composer" id="chat-form">
     <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
-    <textarea id="chat-input" rows="1" placeholder="Message Scratch…"></textarea>
+    <textarea id="chat-input" rows="1" placeholder="Message Scratch… ask me to do anything"></textarea>
     <button class="icon-btn" type="button" data-go="call" aria-label="Voice call">${icon("mic")}</button>
     <button class="btn primary" type="submit" aria-label="Send" ${chatBusy?"disabled":""}>${icon("send",18)}</button>
   </form>
-  <p class="muted small">Upload photos or documents. Scratch reads them and answers. External sending always needs your approval.</p>`);
+  <p class="muted small" style="text-align:center">Scratch is honest AI. External sending always needs your approval.</p>`);
 }
-async function sendChat(text, mode="chat", targetList=null) {
+function pushAssistant(content, card) {
+  const m = {role:"assistant", content, reactions:{}, at:new Date().toISOString()};
+  if (card) m.card = card;
+  S.chat.push(m); return m;
+}
+async function geminiReply(prompt, mode="chat") {
+  const data = await api("/api/chat", {method:"POST", body:{
+    mode, context:contextString(),
+    messages:[...S.chat.slice(-16).map(m=>({role:m.role, content:m.content})),
+      {role:"user", content:prompt}]}});
+  if (data.emotion) S.emotion = data.emotion;
+  return data.reply || "";
+}
+/* Work happens in chat: intents execute real local features and answer with
+   result cards + tappable actions. Returns {reply} when handled, else null
+   and the message goes to the Gemini API as normal conversation. */
+async function handleIntent(text) {
+  const t = text.trim(), low = t.toLowerCase();
+  const done = (reply, card) => { pushAssistant(reply, card); return {reply}; };
+
+  if (/^(what can you do|help|your features|show features)\b/.test(low)) {
+    return done("I work right here in chat, like a real second self. Ask me, for example:", {icon:"bolt", title:"Things I can do in chat",
+      body:"• Create documents (CV, letter, proposal…)\n• Add goals, tasks and money entries\n• Morning brief and today plan\n• Stories, memory and people\n• Drafts for your approval\n• Browser tasks (watch me work)\n• Voice call — tap the mic",
+      actions:[{label:"Morning brief",prompt:"Make my morning brief",primary:true},{label:"Create a document",prompt:"Create a CV for me"},{label:"Menu",go:"menu"}]});
+  }
+  let m;
+  if ((m = t.match(/i (spent|paid|received|earned|got)\s+(?:gh₵|ghs|cedis?)?\s*(\d+(?:\.\d+)?)\s*(?:cedis|ghs|gh₵)?\s*(?:on|for|from)?\s*(.*)/i))) {
+    const type = /spent|paid/i.test(m[1]) ? "expense" : "income";
+    const note = (m[3]||"").replace(/[.!]+$/,"").trim() || type;
+    return done(`I heard a money entry. Confirm and I save it:`, {icon:"money", title:`${type==="expense"?"Expense":"Income"} · ${moneyFmt(+m[2])}`,
+      body:note, money:{type, amount:+m[2], note},
+      actions:[{label:"Save entry",moneyConfirm:true,primary:true},{label:"Cancel",moneyCancel:true}]});
+  }
+  if (/\b(show|my) (money|balance|expenses|income)\b|how much (have i|did i) (spent|earned)/.test(low)) {
+    const inc=S.money.filter(x=>x.type==="income").reduce((a,x)=>a+ +x.amount,0);
+    const exp=S.money.filter(x=>x.type==="expense").reduce((a,x)=>a+ +x.amount,0);
+    const hide=S.settings.hideMoney, show=n=>hide?"••••":moneyFmt(n);
+    return done("Here is your tracked money (not a bank balance):", {icon:"money", title:`Net ${show(inc-exp)}`,
+      body:`Income ${show(inc)} · Expenses ${show(exp)} · ${S.money.length} entries`,
+      actions:[{label:"Open Money",go:"money",primary:true},{label:"Add expense",prompt:"I spent 20 cedis on transport"}]});
+  }
+  if ((m = t.match(/^(?:add (?:a )?goal|my goal is|set (?:a )?goal)[:\s]+(.+)/i))) {
+    const title=m[1].replace(/[.!]+$/,"").trim();
+    S.goals.unshift({id:uid(),title,deadline:"",category:"Personal",why:"",progress:0,milestones:[]});
+    return done("Goal saved. We build it step by step.", {icon:"goal", title, body:"0% recorded progress",
+      actions:[{label:"Open Goals",go:"goals",primary:true},{label:"Add next task",prompt:"Add task: first step for "+title}]});
+  }
+  if (/\b(show|my) goals\b/.test(low)) {
+    return done(S.goals.length?"Your goals:":"No goals yet. Tell me one and I save it.", {icon:"goal", title:`${S.goals.length} goal(s)`,
+      body:S.goals.map(g=>`• ${g.title} — ${g.progress||0}%`).join("\n")||"Example: Add a goal: land a paid remote role",
+      actions:[{label:"Open Goals",go:"goals",primary:true}]});
+  }
+  if ((m = t.match(/^(?:add (?:a )?task|remind me to|task)[:\s]+(.+)/i))) {
+    const title=m[1].replace(/[.!]+$/,"").trim();
+    S.work.unshift({id:uid(),title,status:"needs",note:"Added from chat"});
+    return done("Added to your work queue.", {icon:"work", title, body:"Status: Needs you",
+      actions:[{label:"Open Work",go:"work",primary:true}]});
+  }
+  if (/\b(show|my) (tasks|work)\b|what('s| is) (on my plate|next)\b/.test(low)) {
+    const open=S.work.filter(w=>w.status!=="done");
+    return done(open.length?"Your open work:":"Work queue is clear.", {icon:"work", title:`${open.length} open item(s)`,
+      body:open.slice(0,8).map(w=>`• [${w.status}] ${w.title}`).join("\n"),
+      actions:[{label:"Open Work",go:"work",primary:true},{label:"Morning brief",prompt:"Make my morning brief"}]});
+  }
+  if (/\b(morning brief|today plan|my day|plan my day|brief me)\b/.test(low)) {
+    const waiting=S.approvals.filter(a=>a.status==="waiting").length;
+    const open=S.work.filter(w=>w.status!=="done");
+    const plan=await geminiReply("Make my today plan from my goals, work and approvals. Short, priority first, realistic hours. Start with the single most important thing.","brief");
+    return done(plan, {icon:"brief", title:"Morning brief",
+      body:`Priority: ${waiting?waiting+" approval(s) waiting":open[0]?.title||"Set one clear goal today"} · ${open.length} open work · ${S.goals.length} goals`,
+      actions:[{label:"Approvals",go:"approvals",primary:!!waiting},{label:"Open Work",go:"work"}]});
+  }
+  if ((m = t.match(/^(?:create|write|make|draft|prepare)\b.*\b(cv|resume|cover letter|formal letter|letter|proposal|business plan|report|essay|application|invoice|quotation|speech|document)\b[:\s]*(.*)/i))) {
+    const type=m[1].toLowerCase()==="cv"||m[1].toLowerCase()==="resume"?"CV / resume":m[1][0].toUpperCase()+m[1].slice(1);
+    const body=await geminiReply(`Create a complete professional ${type}. Request: ${t}. Use my saved context where relevant. Mark missing facts [add: ...]. Return only the document.`,"document");
+    if (!body) return null;
+    const doc={id:uid(),title:(m[2]||type).slice(0,64)||type,type,body,at:new Date().toISOString()};
+    S.documents.unshift(doc); S.usage.documents++;
+    return done(`Done — your ${type} is ready. Open it to edit, or export it.`, {icon:"doc", title:doc.title,
+      body:body.slice(0,220)+"…",
+      actions:[{label:"Open / edit",docOpen:doc.id,primary:true},{label:"Export",docExport:doc.id},{label:"All documents",go:"documents"}]});
+  }
+  if (/\b(show|my) documents\b/.test(low)) {
+    return done(S.documents.length?"Your documents:":"No documents yet. Ask me to create one.", {icon:"doc", title:`${S.documents.length} document(s)`,
+      body:S.documents.slice(0,8).map(d=>`• ${d.title}`).join("\n"),
+      actions:[{label:"Open Documents",go:"documents",primary:true}]});
+  }
+  if (/\b(tell me a story|start a story|story about|interactive story)\b/.test(low)) {
+    const reply=await geminiReply("Start an interactive story from my request, scene by scene, and end by asking what I do next. Request: "+t,"story");
+    return done(reply, {icon:"story", title:"Story started", body:"Reply with your move and the story continues here in chat.",
+      actions:[{label:"Story page",go:"story"}]});
+  }
+  if (/^(open|check|browse|go to|visit)\b/i.test(t) && /(linkedin|whatsapp|gmail|example\.|https?:|www\.|\.[a-z]{2,}\b|website|messages|browser|youtube|facebook|instagram)/i.test(t)) {
+    pushAssistant("Opening my browser and doing it. You can watch, and I stop for your approval before sending, posting or submitting.");
+    const task=await startBrowserTask(t, true);
+    return done(task?.status==="backend_required"
+      ? "Honest limit: my browser worker host is not connected yet, so I cannot really open pages until it is deployed. Your task is saved here."
+      : "Browser task started.", {icon:"globe", title:task?.statusLabel||"Browser task",
+      body:(task?.steps||[]).join("\n")||t,
+      actions:[{label:"Watch browser",go:"browser",primary:true}]});
+  }
+  if ((m = t.match(/^(?:remember|teach scratch|save to memory)[:\s]+(.+)/i))) {
+    S.memory.unshift({text:m[1].trim()});
+    return done("Saved to memory, with your approval.", {icon:"brain", title:"Remembered", body:m[1].trim(),
+      actions:[{label:"Open Memory",go:"memory"}]});
+  }
+  if ((m = t.match(/^add person[:\s]+([^,—-]+)(?:[,—-]\s*(.+))?/i))) {
+    S.people.unshift({name:m[1].trim(), note:(m[2]||"").trim()});
+    return done("Person saved.", {icon:"people", title:m[1].trim(), body:(m[2]||"").trim(),
+      actions:[{label:"Open People",go:"people"}]});
+  }
+  if (/\b(show|my) (people|memory|memories)\b|what do you remember/.test(low)) {
+    return done("What I remember, only what you approved:", {icon:"brain", title:`${S.memory.length} memories · ${S.people.length} people`,
+      body:[...S.memory.slice(0,6).map(x=>"• "+x.text), ...S.people.slice(0,6).map(p=>"• "+p.name+(p.note?" — "+p.note:""))].join("\n")||"Nothing yet. Say: Remember …",
+      actions:[{label:"Memory",go:"memory",primary:true},{label:"People",go:"people"}]});
+  }
+  if ((m = t.match(/^draft\b.*?(?:for approval)?[:\s]+(.+)/i)) || /\bdraft\b.*\bfor approval\b/i.test(t)) {
+    const brief=(m&&m[1])||t;
+    const body=await geminiReply("Draft this professionally and seriously, ready to send. Return only the exact draft text. Request: "+brief,"chat");
+    const a={id:uid(),title:"Draft: "+brief.slice(0,48),body:body||brief,status:"waiting"};
+    S.approvals.unshift(a);
+    return done("Draft ready. Nothing sends until you approve the exact text — and a connected account or browser worker is live to send it.", {icon:"check", title:a.title, body:a.body,
+      actions:[{label:"Approve exact action",approve:a.id,primary:true},{label:"Reject",reject:a.id},{label:"All approvals",go:"approvals"}]});
+  }
+  if (/\b(show|my) approvals\b|waiting for (me|approval)/.test(low)) {
+    const waiting=S.approvals.filter(a=>a.status==="waiting");
+    return done(waiting.length?"Waiting for your approval:":"Nothing waiting for approval.", {icon:"check", title:`${waiting.length} waiting`,
+      body:waiting.map(a=>"• "+a.title).join("\n"),
+      actions:[{label:"Open Approvals",go:"approvals",primary:true}]});
+  }
+  if (/\b(connect|connections|gmail|my accounts|check my (mail|email|inbox))\b/.test(low)) {
+    return done("Connected accounts live in Menu → Connections. Honest state: OAuth provider keys are not live yet, so I cannot read Gmail or social accounts until they are connected. I never ask for passwords in chat.", {icon:"link", title:"Connections",
+      body:"Browser-based accounts (LinkedIn, WhatsApp, X, YouTube) also need the browser worker host.",
+      actions:[{label:"Open Connections",go:"connections",primary:true}]});
+  }
+  if (/\b(privacy|delete my data|export my data)\b/.test(low)) {
+    return done("Your data, your control. Export or delete by type, pause me, change password — all in Privacy.", {icon:"shield", title:"Privacy centre",
+      body:"I do not sell data, store passwords in chat, or act externally without your exact approval.",
+      actions:[{label:"Open Privacy",go:"privacy",primary:true}]});
+  }
+  if (/\b(billing|price|pricing|pro plan|upgrade|how much)\b/.test(low)) {
+    return done("Free is $0. Pro is $9/month or $90/year. Honest state: payments are not live until Paystack keys are added — no charge until then.", {icon:"card", title:"Billing in dollars",
+      body:`Current plan: ${S.user?.plan||"free"}`,
+      actions:[{label:"Open Billing",go:"billing",primary:true}]});
+  }
+  if (/^(call me|voice call|let'?s talk|talk to me)\b/.test(low)) {
+    go("call"); return {reply:""};
+  }
+  if (/\b(dark mode|light mode|change theme)\b/.test(low)) {
+    S.theme=/light/.test(low)?"light":"dark"; applyTheme();
+    return done(`Theme set to ${S.theme}.`, null);
+  }
+  return null;
+}
+async function sendChat(text, mode="chat") {
   const userMsg = {role:"user", content:text, attachments:pendingAttachments, reactions:{}, at:new Date().toISOString()};
   S.chat.push(userMsg); pendingAttachments = []; S.usage.chat++;
-  // Scratch reacts naturally sometimes
   const emotion = /sad|failed|lonely|worried/i.test(text) ? "sad" : /happy|got the job|passed|won|excited/i.test(text) ? "happy" : "calm";
   S.emotion = emotion;
   if (emotion==="happy") userMsg.reactions["🔥"] = 1;
   if (emotion==="sad") userMsg.reactions["❤️"] = 1;
-  chatBusy=true; save(false); if (view==="chat"||view==="story") render();
+  chatBusy=true; save(false); if (["chat","story"].includes(view)) render();
   try {
+    if (mode==="chat" && !(userMsg.attachments||[]).length) {
+      const handled = await handleIntent(text);
+      if (handled) { chatBusy=false; save(); if (view==="chat") render(); return handled.reply||""; }
+    }
     const data = await api("/api/chat", {method:"POST", body:{
       mode, context:contextString(),
       messages:S.chat.slice(-20).map(m=>({role:m.role, content:m.content, attachments:(m.attachments||[]).map(a=>({name:a.name,mimeType:a.mimeType,dataUrl:a.dataUrl,text:a.text}))}))
     }});
-    S.chat.push({role:"assistant", content:data.reply, reactions:{}, at:new Date().toISOString()});
+    const reply = data.reply || "";
     if (data.emotion) S.emotion = data.emotion;
-    chatBusy=false; save(); if (view==="chat"||view==="story") render();
-    return data.reply;
+    chatBusy=false;
+    if (view==="chat" && reply) { /* streaming-like reveal */
+      const msg = pushAssistant("");
+      const words = reply.split(/(?<=\s)/); let i = 0;
+      await new Promise(res=>{ const timer=setInterval(()=>{
+        msg.content += words.slice(i,i+3).join(""); i+=3;
+        if (view==="chat") render();
+        if (i>=words.length){ clearInterval(timer); msg.content=reply; res(); }
+      },24); });
+    } else pushAssistant(reply);
+    save(); if (["chat","story"].includes(view)) render();
+    return reply;
   } catch (e) {
     window.__chatError = e.message || "Scratch could not answer. Tap Retry.";
     window.__chatRetryText = text; window.__chatRetryMode = mode;
-    chatBusy=false; save(false); if (view==="chat"||view==="story") render();
+    chatBusy=false; save(false); if (["chat","story"].includes(view)) render();
     return "";
   }
 }
@@ -777,23 +971,23 @@ function browserView() {
   </div>`:""}`);
 }
 function stopBrowserPoll() { if (browserPoll) { clearInterval(browserPoll); browserPoll = null; } }
-async function startBrowserTask(instruction) {
+async function startBrowserTask(instruction, stayInChat=false) {
   browserTask = {instruction, status:"starting", statusLabel:"Opening browser…", steps:["Opening browser…"], updatedAt:new Date().toLocaleTimeString()};
-  if (view!=="browser") go("browser"); else render();
+  if (!stayInChat && view!=="browser") go("browser"); else if (view==="browser") render();
   try {
     const isUrl = /^https?:\/\//i.test(instruction) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(instruction);
     const data = await api("/api/browser/tasks", {method:"POST", body:{instruction, url:isUrl?instruction:""}, allowError:true});
     if (!data.ok) {
       browserTask = {instruction, status:"backend_required", statusLabel:"Browser worker not connected yet",
         message:data.message, steps:["Browser screen opened","Worker service is not connected yet — see deployment guide"], updatedAt:new Date().toLocaleTimeString()};
-      render(); return;
+      if (view==="browser") render(); return browserTask;
     }
     browserTask = Object.assign({}, data.task || data, {instruction});
-    S.usage.browser++; save(false); render();
-    pollBrowser();
+    S.usage.browser++; save(false); if (view==="browser") render();
+    pollBrowser(); return browserTask;
   } catch (e) {
     browserTask = {instruction, status:"failed", statusLabel:"Browser could not start", message:e.message, steps:["Start failed — tap Retry"], updatedAt:new Date().toLocaleTimeString()};
-    render();
+    if (view==="browser") render(); return browserTask;
   }
 }
 function pollBrowser() {
@@ -924,7 +1118,7 @@ function render() {
     case "landing": root.innerHTML = landing(); break;
     case "login": case "register": case "reset": case "reset-confirm": root.innerHTML = authView(view); break;
     case "privacy-page": case "terms-page": root.innerHTML = legalView(view); break;
-    case "home": root.innerHTML = homeView(); break;
+    case "home": view="chat"; root.innerHTML = chatView(); break;
     case "menu": root.innerHTML = menuView(); break;
     case "profile": root.innerHTML = profileView(); break;
     case "chat": root.innerHTML = chatView(); { const l=$("#chat-list"); if(l) l.lastElementChild?.scrollIntoView({block:"end"}); } break;
@@ -943,7 +1137,7 @@ function render() {
     case "privacy": root.innerHTML = privacyView(); break;
     case "billing": root.innerHTML = billingView(); break;
     case "settings": case "theme-page": root.innerHTML = settingsView(); break;
-    default: root.innerHTML = inApp ? homeView() : landing();
+    default: root.innerHTML = inApp ? chatView() : landing();
   }
   bind();
 }
@@ -955,7 +1149,7 @@ function download(name, content, type="text/plain") {
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 function bind() {
-  $$("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
+  $$("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go==="home"?"chat":b.dataset.go));
   $$("[data-person]").forEach(b=>b.onclick=()=>{ S.person=b.dataset.person; save(false); render(); toast(PEOPLE[S.person].label+" person selected"); });
   $$("[data-theme-set]").forEach(b=>b.onclick=()=>{ S.theme=b.dataset.themeSet; save(false); render(); });
   $$("[data-act]").forEach(b=>b.onclick=async (e)=>{
@@ -1098,18 +1292,19 @@ function bind() {
     e.preventDefault(); const input=$("#chat-input"); const text=input.value.trim();
     if(!text && !pendingAttachments.length) return;
     input.value="";
-    const moneyMatch = text.match(/i (spent|paid|received|earned)\s+(\d+(?:\.\d+)?)\s*(cedis|ghs|gh₵)?\s*(?:on|for|from)?\s*(.*)/i);
-    const browserMatch = /^(open|check|browse|go to)\b/i.test(text) && /(linkedin|whatsapp|example\.|https?:|website|messages|browser)/i.test(text);
-    const rememberMatch=text.match(/^(?:remember|teach scratch|save to memory)[:\s]+(.+)/i);
-    if (rememberMatch) confirmModal("Save to memory?",rememberMatch[1],"Save",()=>{ S.memory.unshift({text:rememberMatch[1]}); save(); toast("Saved to memory"); });
     await sendChat(text||"Please read my attachment.");
-    if (moneyMatch) {
-      const type=/spent|paid/i.test(moneyMatch[1])?"expense":"income";
-      confirmModal("Save money entry?",`${type==="expense"?"Expense":"Income"} ${moneyFmt(+moneyMatch[2])} ${moneyMatch[4]||""}`,"Save entry",()=>{
-        S.money.push({id:uid(),type,amount:+moneyMatch[2],note:moneyMatch[4]||type,date:new Date().toISOString().slice(0,10)}); save(); toast("Money entry saved");
-      });
-    } else if (browserMatch) startBrowserTask(text);
   };
+  $$("[data-prompt]").forEach(b=>b.onclick=async ()=>{ if(view!=="chat") go("chat"); await sendChat(b.dataset.prompt); });
+  $$("[data-money-confirm]").forEach(b=>b.onclick=()=>{
+    const msg=S.chat[+b.dataset.moneyConfirm]; const money=msg?.card?.money; if(!money) return;
+    S.money.push({id:uid(),type:money.type,amount:money.amount,note:money.note,date:new Date().toISOString().slice(0,10)});
+    msg.card={icon:"money",title:"Money entry saved",body:`${money.type==="expense"?"Expense":"Income"} ${moneyFmt(money.amount)} · ${money.note}`,actions:[{label:"Open Money",go:"money"}]};
+    save(); render(); toast("Money entry saved");
+  });
+  $$("[data-money-cancel]").forEach(b=>b.onclick=()=>{
+    const msg=S.chat[+b.dataset.moneyCancel]; if(msg?.card) msg.card={icon:"money",title:"Not saved",body:"Money entry cancelled.",actions:[]};
+    save(false); render();
+  });
   const callType=$("#call-type");
   if (callType) callType.onsubmit=async e=>{
     e.preventDefault(); const text=$("#call-input").value.trim(); if(!text)return; $("#call-input").value="";
@@ -1261,7 +1456,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load the fixed design. Your data stays safe.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load chat-first Scratch. Your data stays safe.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
@@ -1271,7 +1466,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=9", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=11", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
@@ -1302,7 +1497,7 @@ addEventListener("scratch-installed", () => { toast("Scratch installed"); render
   }
   try {
     const me=await api("/api/auth/me",{allowError:true});
-    if (me.ok && me.user) { S.user=me.user; S.localMode=false; await pullData(); if(view==="landing") view="home"; }
+    if (me.ok && me.user) { S.user=me.user; S.localMode=false; await pullData(); if(view==="landing") view="chat"; }
   } catch {}
   if (params.get("billing")) toast("Billing return received. Plan updates after payment confirmation.");
   render();
