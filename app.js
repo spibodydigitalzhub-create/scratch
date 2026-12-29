@@ -81,10 +81,11 @@ const blank = () => ({
   user:null, localMode:false, theme:"system", person:"woman", personName:"Scratch",
   emotion:"calm", chat:[], stories:[], documents:[], goals:[], money:[], budgets:{},
   work:[], approvals:[], memory:[], people:[], feedback:[], settings:{voiceSpeed:1, hideMoney:false},
-  browserTasks:[], usage:{chat:0, browser:0, documents:0, callMinutes:0}
+  browserTasks:[], followUps:[], usage:{chat:0, browser:0, documents:0, callMinutes:0}
 });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch {}
+let chatBusy=false;
 let view = "landing", viewStack = [], pendingAttachments = [], callState = null, browserPoll = null;
 
 let syncTimer=null, syncBusy=false;
@@ -102,6 +103,28 @@ async function syncData() {
   for (const [ns,data] of Object.entries(payload)) {
     await api(`/api/data?namespace=${ns}`, {method:"PUT", body:{data}}).catch(()=>{});
   }
+}
+async function pullData() {
+  if (!S.user || S.localMode) return;
+  const mergeArr=(local,server,key)=>{ const seen=new Set((local||[]).map(x=>key(x))); return [...(local||[]), ...((server||[]).filter(x=>!seen.has(key(x))))]; };
+  for (const ns of ["profile","chat","memory","people","goals","money","documents","work","stories","settings"]) {
+    try {
+      const r=await api(`/api/data?namespace=${ns}`,{allowError:true});
+      if(!r.ok || r.data==null) continue;
+      const d=r.data;
+      if(ns==="profile"&&d){ if(d.person)S.person=d.person; if(d.personName)S.personName=d.personName; if(d.theme)S.theme=d.theme; }
+      if(ns==="chat") S.chat=mergeArr(S.chat,d,m=>m.at+"|"+m.content);
+      if(ns==="memory") S.memory=mergeArr(S.memory,d,m=>m.text);
+      if(ns==="people") S.people=mergeArr(S.people,d,m=>m.name);
+      if(ns==="goals") S.goals=mergeArr(S.goals,d,m=>m.id||m.title);
+      if(ns==="documents") S.documents=mergeArr(S.documents,d,m=>m.id||m.title);
+      if(ns==="stories") S.stories=mergeArr(S.stories,d,m=>m.id||m.title);
+      if(ns==="money"&&d){ S.money=mergeArr(S.money,d.entries||[],m=>m.id); S.budgets=Object.assign({},d.budgets||{},S.budgets); }
+      if(ns==="work"&&d){ S.work=mergeArr(S.work,d.work||[],m=>m.id||m.title); S.approvals=mergeArr(S.approvals,d.approvals||[],m=>m.id||m.title); }
+      if(ns==="settings"&&d) S.settings=Object.assign({},d,S.settings);
+    } catch {}
+  }
+  save(false);
 }
 function applyTheme() {
   const t = S.theme === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.theme;
@@ -137,10 +160,14 @@ async function api(path, opts={}) {
   throw lastErr;
 }
 function go(next, push=true) {
+  if (view==="call" && next!=="call" && callState?.active) {
+    confirmModal("Leave call?","Scratch will stop talking and listening immediately.","Leave call",()=>{ endCallSilently(); go(next,push); setTimeout(()=>feedbackPrompt("call"),350); });
+    return;
+  }
   if (push && view !== next) viewStack.push(view);
   view = next; stopBrowserPoll(); render(); scrollTo({top:0});
 }
-function back() { const prev = viewStack.pop() || (S.user||S.localMode ? "home" : "landing"); view = prev; stopBrowserPoll(); render(); scrollTo({top:0}); }
+function back() { if(view==="call" && callState?.active){ confirmModal("Leave call?","Scratch will stop talking and listening immediately.","Leave call",()=>{ endCallSilently(); back(); setTimeout(()=>feedbackPrompt("call"),350); }); return; } const prev = viewStack.pop() || (S.user||S.localMode ? "home" : "landing"); view = prev; stopBrowserPoll(); render(); scrollTo({top:0}); }
 function contextString() {
   const bits = [];
   if (S.user) bits.push("Owner name: "+S.user.name);
@@ -362,7 +389,8 @@ function homeView() {
         <p class="muted" style="margin:0">${esc(S.personName)} is ${S.emotion==="sad"?"concerned for you":S.emotion==="happy"?"happy with you":"here with you"}, working for you around the clock.</p>
       </div>
     </div>
-    <div class="next-step">${icon("bolt",20)}<span><b>Next best step</b><br><span class="muted">${esc(next)}</span></span></div>
+    ${S.settings.paused?`<div class="notice">Scratch is paused. <button class="btn small primary" data-act="pause">Resume</button></div>`:""}
+    <button class="next-step" data-go="${waiting?"approvals":openWork.length?"work":"goals"}" style="width:100%;text-align:left;cursor:pointer">${icon("bolt",20)}<span><b>Next best step</b><br><span class="muted">${esc(next)}</span></span></button>
     <div class="row" style="margin-top:16px;position:relative;z-index:1">
       <button class="btn primary" data-go="call">${icon("call",17)} Call Scratch</button>
       <button class="btn" data-go="chat">${icon("chat",17)} Chat</button>
@@ -409,17 +437,19 @@ function profileView() {
 
 /* ---------- chat ---------- */
 function chatView() {
-  const msgs = S.chat.length ? S.chat : [{role:"assistant", content:`${greeting()}. I am ${S.personName}, your second self. Talk to me — what is on your mind?`, reactions:{}}];
+  const msgs = S.chat.length ? S.chat : [{role:"assistant", content:`${greeting()}. I am ${S.personName}, your second self. Talk to me — what is on your mind?`, reactions:{}, placeholder:true}];
   return shell(`
   <div class="chat-list" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}${m.placeholder?"":`<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button>`}<div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+  ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="msg-text">Thinking…</span></div>`:""}
   </div>
-  ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row"></div>
+  <div class="row"><button class="btn small ghost" data-act="feedback">Leave a comment</button></div>
+  ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row">${pendingAttachments.map((a,i)=>`<span class="chip">${esc(a.name)} <button data-att-remove="${i}" aria-label="Remove">×</button></span>`).join("")}</div>
   <form class="composer" id="chat-form">
     <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
     <textarea id="chat-input" rows="1" placeholder="Message Scratch…"></textarea>
     <button class="icon-btn" type="button" data-go="call" aria-label="Voice call">${icon("mic")}</button>
-    <button class="btn primary" type="submit" aria-label="Send">${icon("send",18)}</button>
+    <button class="btn primary" type="submit" aria-label="Send" ${chatBusy?"disabled":""}>${icon("send",18)}</button>
   </form>
   <p class="muted small">Upload photos or documents. Scratch reads them and answers. External sending always needs your approval.</p>`);
 }
@@ -431,7 +461,7 @@ async function sendChat(text, mode="chat", targetList=null) {
   S.emotion = emotion;
   if (emotion==="happy") userMsg.reactions["🔥"] = 1;
   if (emotion==="sad") userMsg.reactions["❤️"] = 1;
-  save(false); if (view==="chat") render();
+  chatBusy=true; save(false); if (view==="chat"||view==="story") render();
   try {
     const data = await api("/api/chat", {method:"POST", body:{
       mode, context:contextString(),
@@ -439,12 +469,12 @@ async function sendChat(text, mode="chat", targetList=null) {
     }});
     S.chat.push({role:"assistant", content:data.reply, reactions:{}, at:new Date().toISOString()});
     if (data.emotion) S.emotion = data.emotion;
-    save(); if (view==="chat"||view==="story") render();
+    chatBusy=false; save(); if (view==="chat"||view==="story") render();
     return data.reply;
   } catch (e) {
     window.__chatError = e.message || "Scratch could not answer. Tap Retry.";
     window.__chatRetryText = text; window.__chatRetryMode = mode;
-    save(false); if (view==="chat"||view==="story") render();
+    chatBusy=false; save(false); if (view==="chat"||view==="story") render();
     return "";
   }
 }
@@ -458,7 +488,11 @@ function storyView() {
   </div>
   <form id="story-form" style="margin-top:14px"><label class="field">Or your own idea<input class="input" id="story-idea" placeholder="A young builder who…"></label>
   <button class="btn primary" style="width:100%">Start story</button></form></div>
-  <div class="chat-list">${S.chat.slice(-6).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}"><span class="msg-text">${esc(m.content)}</span></div>`).join("")}</div>`);
+  <div class="chat-list">${S.chat.slice(-8).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}"><span class="msg-text">${esc(m.content)}</span></div>`).join("")}</div>
+  <form id="story-continue" class="composer"><textarea id="story-move" rows="1" placeholder="Your move: what happens next?"></textarea><button class="btn primary" type="submit">${icon("send",18)}</button></form>
+  <div class="row"><button class="btn small" data-act="story-save">Save story to library</button><button class="btn small" data-act="feedback">Leave a comment</button></div>
+  <h3 style="margin:18px 0 8px">Story library</h3>
+  <div class="list">${S.stories.length?S.stories.map((st,i)=>`<div class="item row between"><span><b>${esc(st.title)}</b><br><span class="muted small">${esc(st.at||"")}</span></span><span class="row"><button class="btn small" data-story-open="${i}">Read</button><button class="btn small danger" data-story-delete="${i}">Delete</button></span></div>`).join(""):`<div class="item muted">No saved stories yet.</div>`}</div>`);
 }
 
 /* ---------- voice call ---------- */
@@ -598,6 +632,10 @@ function documentsView() {
     <div class="row">
       <button class="btn small" data-doc-open="${i}">Open / edit</button>
       <button class="btn small" data-doc-improve="${i}">Improve</button>
+      <button class="btn small" data-doc-transform="${i}|shorten">Shorten</button>
+      <button class="btn small" data-doc-transform="${i}|formal">Formal</button>
+      <button class="btn small" data-doc-transform="${i}|expand">Expand</button>
+      ${(d.versions||[]).length?`<button class="btn small" data-doc-versions="${i}">Versions (${d.versions.length})</button>`:""}
       <button class="btn small" data-doc-export="${i}">Export</button>
       <button class="btn small danger" data-doc-delete="${i}">Delete</button>
     </div></article>`).join("") : `<div class="item muted">No documents yet. Create your first one above.</div>`}
@@ -617,9 +655,11 @@ function goalsView() {
     <article class="item"><div class="row between"><b>${esc(g.title)}</b><span class="chip">${esc(g.category||"Goal")}</span></div>
     <p class="muted small">${esc(g.why||"")} ${g.deadline?"· Due "+esc(g.deadline):""}</p>
     <div class="progress"><i style="width:${g.progress||0}%"></i></div>
+    ${(g.milestones||[]).map((ms,mi)=>`<label class="row small" style="margin-top:6px"><input type="checkbox" data-milestone="${i}|${mi}" ${ms.done?"checked":""}> <span style="${ms.done?"text-decoration:line-through":""}">${esc(ms.title)}</span></label>`).join("")}
     <div class="row" style="margin-top:10px"><span class="muted small">${g.progress||0}% recorded progress</span><span class="spacer"></span>
     <button class="btn small" data-goal-progress="${i}">+10%</button>
     <button class="btn small" data-goal-task="${i}">Next task</button>
+    <button class="btn small" data-goal-milestone="${i}">+ Milestone</button>
     <button class="btn small danger" data-goal-delete="${i}">Delete</button></div></article>`).join("")
     : `<div class="item muted">No goals yet. Add one clear goal.</div>`}</div>`);
 }
@@ -637,12 +677,18 @@ function moneyView() {
   <form class="card" id="money-form" style="margin-top:14px"><h3>Add money</h3>
     <div class="grid grid2">
       <label class="field">Type<select class="input" id="money-type"><option value="income">Income</option><option value="expense">Expense</option></select></label>
-      <label class="field">Amount (GHS)<input class="input" id="money-amount" type="number" min="0" step="0.01" required></label>
+      <label class="field">Amount<input class="input" id="money-amount" type="number" min="0" step="0.01" required></label>
     </div>
     <label class="field">Category / note<input class="input" id="money-note" placeholder="Data, transport, client payment…"></label>
     <button class="btn primary" style="width:100%">Save entry</button>
     <button class="btn ghost" type="button" data-act="toggle-money" style="width:100%">${hide?"Show amounts":"Hide amounts"}</button>
   </form>
+  <form class="card" id="budget-form" style="margin-top:14px"><h3>Monthly budget</h3>
+    <div class="grid grid2"><label class="field">Category<input class="input" id="budget-cat" placeholder="Transport"></label>
+    <label class="field">Limit (GHS)<input class="input" id="budget-limit" type="number" min="0" step="0.01"></label></div>
+    <button class="btn" style="width:100%">Save budget</button>
+    ${Object.entries(S.budgets||{}).map(([cat,limit])=>{const spent=S.money.filter(m=>m.type==="expense"&&(m.note||"").toLowerCase().includes(cat.toLowerCase())).reduce((a,m)=>a+ +m.amount,0);return `<p class="muted small">${esc(cat)}: ${show(spent)} of ${show(+limit)} ${spent>limit?"— over budget":""}</p><div class="progress"><i style="width:${Math.min(100,limit?spent/limit*100:0)}%"></i></div>`}).join("")}
+    <button class="btn ghost" type="button" data-act="money-csv" style="width:100%;margin-top:10px">Export CSV</button></form>
   <div class="list">${S.money.slice().reverse().map(m=>`<div class="item row between"><span><b>${m.type==="income"?"+":"−"} ${show(+m.amount)}</b><br><span class="muted small">${esc(m.note||m.type)} · ${esc(m.date||"")}</span></span><button class="btn small danger" data-money-delete="${m.id}">Delete</button></div>`).join("") || `<div class="item muted">No entries yet. In chat you can say “I spent 20 cedis on transport” and confirm.</div>`}</div>`);
 }
 function workView() {
@@ -657,11 +703,18 @@ function workView() {
     return `<div class="menu-group">${label}</div><div class="list">${items.map(w=>`
       <article class="item"><b>${esc(w.title)}</b><p class="muted small">${esc(w.note||"")}</p>
       <div class="row"><button class="btn small" data-work-done="${w.id}">Mark done</button>
+      <button class="btn small" data-work-move="${w.id}">Move</button>
+      <button class="btn small" data-work-follow="${w.id}">Follow-up</button>
       <button class="btn small danger" data-work-delete="${w.id}">Delete</button></div></article>`).join("")}</div>`;
   }).join("") || `<div class="item muted" style="margin-top:14px">Work queue is clear. Add a task or ask Scratch in chat.</div>`}`);
 }
 function approvalsView() {
-  return shell(`<div class="list" style="margin-top:16px">${S.approvals.length ? S.approvals.map((a,i)=>`
+  return shell(`<form class="card" id="approval-form" style="margin-top:16px"><h3>New draft for approval</h3>
+    <label class="field">Title<input class="input" id="approval-title" required placeholder="Reply to client"></label>
+    <label class="field">Exact draft / action<textarea class="input" id="approval-body" rows="3" placeholder="Write the exact message Scratch should send after you approve"></textarea></label>
+    <button class="btn primary" style="width:100%">Save draft</button>
+    <p class="muted small">Nothing sends from here until the connected account or browser worker is live and you approve the exact action.</p></form>
+  <div class="list" style="margin-top:16px">${S.approvals.length ? S.approvals.map((a,i)=>`
     <article class="item"><div class="row between"><b>${esc(a.title)}</b><span class="chip">${esc(a.status)}</span></div>
     <p class="muted">${esc(a.body||"")}</p>
     ${a.status==="waiting"?`<div class="row"><button class="btn primary small" data-approve="${i}">Approve exact action</button>
@@ -676,7 +729,9 @@ function briefView() {
     <p class="muted">Priority: <b style="color:var(--text)">${esc(waiting?waiting+" approval(s) waiting":open[0]?.title||"Set one clear goal for today")}</b></p>
     <ul class="ticks"><li>${open.length} open work item(s)</li><li>${S.goals.length} goal(s) tracked</li>
     <li>${S.documents.length} document(s) ready</li><li>Connected mail appears here after you connect Gmail</li></ul>
-    <div class="row"><button class="btn primary" data-go="chat">Ask Scratch for today plan</button><button class="btn" data-go="work">Open work</button></div>
+    <div class="row"><button class="btn primary" data-act="brief-plan">Generate today plan</button><button class="btn" data-go="work">Open work</button><button class="btn" data-go="approvals">Approvals</button></div>
+    ${(S.followUps||[]).length?`<h3 style="margin-top:16px">Follow-ups</h3><ul class="ticks">${S.followUps.map(f=>`<li>${esc(f.title)} — ${esc(f.date||"")}</li>`).join("")}</ul>`:""}
+    <div id="brief-plan-out">${window.__briefPlan?`<p style="white-space:pre-wrap">${esc(window.__briefPlan)}</p>`:""}</div>
   </div>`);
 }
 function peopleMemoryView(kind) {
@@ -717,7 +772,8 @@ function browserView() {
       <div class="row"><button class="btn primary small" data-browser-action="approve">Approve</button>
       <button class="btn small" data-browser-action="cancel">Cancel task</button></div></div>`
       : `<div class="row"><button class="btn small" data-browser-action="cancel">Cancel</button>
-         <button class="btn small" data-act="browser-retry">Retry</button></div>`}
+         <button class="btn small" data-act="browser-retry">Retry</button></div>
+    <form id="browser-instruct" class="composer" style="margin-top:10px"><textarea id="browser-instruct-text" rows="1" placeholder="Add instruction while Scratch works…"></textarea><button class="btn primary" type="submit">Send</button></form>`}
   </div>`:""}`);
 }
 function stopBrowserPoll() { if (browserPoll) { clearInterval(browserPoll); browserPoll = null; } }
@@ -766,9 +822,18 @@ async function loadConnections() {
       <span class="chip">${p.status==="oauth_ready"?"Ready to connect":p.status==="browser"?"Cloud Browser":"Setup required"}</span></div>
       <p class="muted small">${esc(p.note)}</p>
       <button class="btn small" data-connect="${esc(p.id)}|${esc(p.status)}">${p.status==="browser"?"Open in Cloud Browser":"Connect"}</button></article>`).join("");
-  } catch (e) { const el=$("#connections-list"); if (el) el.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+    bindConnectButtons();
+  } catch (e) { const el=$("#connections-list"); if (el) el.innerHTML = `<div class="error">${esc(e.message)}</div><button class="btn small" onclick="loadConnections()">Retry</button>`; }
 }
 
+function bindConnectButtons() {
+  $$("[data-connect]").forEach(b=>b.onclick=()=>{
+    const [id,status]=b.dataset.connect.split("|");
+    const names={gmail:"Gmail","google-calendar":"Google Calendar","google-drive":"Google Drive",outlook:"Outlook",facebook:"Facebook",instagram:"Instagram",threads:"Threads",slack:"Slack",github:"GitHub",linkedin:"LinkedIn",whatsapp:"WhatsApp",x:"X",youtube:"YouTube"};
+    if (status==="browser") startBrowserTask("Open "+(names[id]||id)+" and check what needs my attention. Do not send, post or react to anything.");
+    else modal(`<h3>Connect ${esc(names[id]||id)}</h3><p class="muted">This connection needs its provider app keys added in Vercel first (OAuth). Scratch will never ask for your password in chat. Once keys are live, this button opens the provider sign-in and Scratch reads only with your permission, drafting replies for approval.</p><button class="btn primary" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
+  });
+}
 /* ---------- privacy / billing / settings ---------- */
 function privacyView() {
   return shell(`<div class="card" style="margin-top:16px"><h3>Your data, your control</h3>
@@ -784,6 +849,9 @@ function privacyView() {
       .map(([k,label])=>`<div class="item row between"><span><b>${label}</b></span><button class="btn small danger" data-delete-type="${k}">Delete</button></div>`).join("")}
     <div class="item row between"><span><b>Pause Scratch</b><br><span class="muted small">Stop proactive work until you resume</span></span>
       <button class="btn small" data-act="pause">${S.settings.paused?"Resume":"Pause"}</button></div>
+    <div class="item row between"><span><b>Change password</b><br><span class="muted small">Secure email reset link</span></span><button class="btn small" data-act="reset">Reset</button></div>
+    <div class="item"><b>Permissions</b><p class="muted small">Microphone and camera are asked only when you use call/upload. Notifications: ${"Notification" in window?Notification.permission:"not supported"}. Browser tasks stop for approval before consequential actions.</p>
+    <label class="row small"><input type="checkbox" id="feedback-consent" ${S.settings.feedbackConsent?"checked":""}> Share my feedback comments to improve Scratch</label></div>
     <div class="item row between"><span><b>Delete account & all data</b><br><span class="muted small">Permanent. Export first if needed.</span></span>
       <button class="btn small danger" data-act="delete-account">Delete</button></div>
   </div>`);
@@ -904,7 +972,11 @@ function bind() {
         S.user=null; S.localMode=false; save(false); viewStack=[]; go("landing",false);
       });
     }
-    if (act==="install-app") { if (isIOS() && !window.__scratchInstallPrompt) act="install-ios"; else await promptInstall(); }
+    if (act==="install-app") {
+      if (window.__scratchInstallPrompt) await promptInstall();
+      else if (isIOS()) modal(`<div style="text-align:center">${logoSVG(72)}<h3 style="margin-top:12px">Install Scratch on iPhone</h3></div><ol class="muted" style="line-height:1.9;padding-left:22px"><li>Open Scratch in <b>Safari</b>.</li><li>Tap <b>Share</b>.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol><button class="btn primary" style="width:100%" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
+      else modal(`<div style="text-align:center">${logoSVG(72)}<h3 style="margin-top:12px">Install Scratch</h3></div><ol class="muted" style="line-height:1.9;padding-left:22px"><li>Open Scratch in <b>Chrome</b>.</li><li>Tap the <b>three-dot menu</b>.</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol><button class="btn primary" style="width:100%" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
+    }
     if (act==="install-dismiss") { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); render(); }
     if (act==="install-ios") modal(`<div style="text-align:center">${logoSVG(72)}
       <h3 style="margin-top:12px">Install Scratch on iPhone</h3></div>
@@ -928,6 +1000,13 @@ function bind() {
         endCallSilently(); render(); setTimeout(()=>feedbackPrompt("call"), 350);
       });
     }
+    if (act==="feedback") feedbackPrompt(view);
+    if (act==="story-save") {
+      const text=S.chat.slice(-12).map(m=>(m.role==="user"?"You: ":"Scratch: ")+m.content).join("\n\n");
+      S.stories.unshift({id:uid(),title:"Story "+new Date().toLocaleDateString(),body:text,at:new Date().toLocaleString()}); save(); render(); toast("Story saved");
+    }
+    if (act==="brief-plan") { toast("Scratch is planning your day…"); window.__briefPlan=await sendChat("Make my today plan from my goals, work and approvals. Short, priority first, realistic hours.","brief"); render(); }
+    if (act==="money-csv") download("scratch-money.csv","date,type,amount,note\n"+S.money.map(m=>[m.date,m.type,m.amount,JSON.stringify(m.note||"")].join(",")).join("\n"),"text/csv");
     if (act==="browser-retry" && browserTask?.instruction) startBrowserTask(browserTask.instruction);
     if (act==="toggle-money") { S.settings.hideMoney=!S.settings.hideMoney; save(false); render(); }
     if (act==="pause") { S.settings.paused=!S.settings.paused; save(); render(); toast(S.settings.paused?"Scratch paused":"Scratch resumed"); }
@@ -963,17 +1042,15 @@ function bind() {
   });
   $$("[data-react-toggle]").forEach(b=>b.onclick=()=>{ const el=document.getElementById("react-"+b.dataset.reactToggle); if(el) el.hidden=!el.hidden; });
   $$("[data-chat-retry]").forEach(b=>b.onclick=async ()=>{ const t=window.__chatRetryText; window.__chatError=""; if(S.chat.length && S.chat[S.chat.length-1].role==="user" && S.chat[S.chat.length-1].content===t) S.chat.pop(); await sendChat(t, window.__chatRetryMode||"chat"); render(); });
+  $$("[data-msg-save]").forEach(b=>b.onclick=()=>{ const m=S.chat[+b.dataset.msgSave]; if(!m)return;
+    confirmModal("Save to memory?","Scratch will remember this with your approval.","Save",()=>{ S.memory.unshift({text:m.content.slice(0,500)}); save(); toast("Saved to memory"); }); });
+  $$("[data-att-remove]").forEach(b=>b.onclick=()=>{ pendingAttachments.splice(+b.dataset.attRemove,1); render(); });
   $$("[data-react]").forEach(b=>b.onclick=()=>{
     const [i,r]=b.dataset.react.split("|"); const m=S.chat[+i]; if(!m) return;
     m.reactions=m.reactions||{}; m.reactions[r]=(m.reactions[r]||0)+1; save(false); render();
   });
   $$("[data-story]").forEach(b=>b.onclick=async ()=>{ await sendChat("Start an interactive story: "+b.dataset.story, "story"); render(); });
-  $$("[data-connect]").forEach(b=>b.onclick=()=>{
-    const [id,status]=b.dataset.connect.split("|");
-    if (status==="browser") startBrowserTask("Open "+id+" and check what needs my attention. Do not send anything.");
-    else if (status==="oauth_ready") toast("OAuth connect opens through the provider in the live deployment.");
-    else toast("Setup required: add provider keys in Vercel first.");
-  });
+  bindConnectButtons();
   $$("[data-browser-action]").forEach(b=>b.onclick=async ()=>{
     const action=b.dataset.browserAction;
     if (!browserTask?.id) { browserTask=null; render(); return; }
@@ -1006,7 +1083,7 @@ function bind() {
     try {
       const data = await api(path,{method:"POST",body});
       clearTimeout(wake);
-      if (data.user) { S.user=data.user; S.localMode=false; save(false); history.replaceState({},"","/"); go(consumePendingGo(),false); toast("Welcome to Scratch"); }
+      if (data.user) { S.user=data.user; S.localMode=false; save(false); await pullData(); history.replaceState({},"","/"); go(consumePendingGo(),false); toast("Welcome to Scratch"); }
       else { btn.disabled=false; btn.innerHTML=original;
         $("#auth-error").innerHTML=`<div class="notice">${esc(data.message||"Done.")}</div>`;
         if(mode==="reset-confirm") setTimeout(()=>go("login"),900); }
@@ -1023,6 +1100,8 @@ function bind() {
     input.value="";
     const moneyMatch = text.match(/i (spent|paid|received|earned)\s+(\d+(?:\.\d+)?)\s*(cedis|ghs|gh₵)?\s*(?:on|for|from)?\s*(.*)/i);
     const browserMatch = /^(open|check|browse|go to)\b/i.test(text) && /(linkedin|whatsapp|example\.|https?:|website|messages|browser)/i.test(text);
+    const rememberMatch=text.match(/^(?:remember|teach scratch|save to memory)[:\s]+(.+)/i);
+    if (rememberMatch) confirmModal("Save to memory?",rememberMatch[1],"Save",()=>{ S.memory.unshift({text:rememberMatch[1]}); save(); toast("Saved to memory"); });
     await sendChat(text||"Please read my attachment.");
     if (moneyMatch) {
       const type=/spent|paid/i.test(moneyMatch[1])?"expense":"income";
@@ -1039,11 +1118,17 @@ function bind() {
   };
   const storyForm=$("#story-form");
   if (storyForm) storyForm.onsubmit=async e=>{ e.preventDefault(); const idea=$("#story-idea").value.trim(); if(idea){ await sendChat("Start an interactive story: "+idea,"story"); render(); } };
+  const storyContinue=$("#story-continue");
+  if (storyContinue) storyContinue.onsubmit=async e=>{ e.preventDefault(); const v=$("#story-move").value.trim(); if(v){ await sendChat(v,"story"); render(); } };
+  $$("[data-story-open]").forEach(b=>b.onclick=()=>{ const st=S.stories[+b.dataset.storyOpen];
+    modal(`<h3>${esc(st.title)}</h3><p style="white-space:pre-wrap" class="muted">${esc(st.body)}</p><button class="btn primary" onclick="document.querySelector('#modal-root').innerHTML=''">Close</button>`); });
+  $$("[data-story-delete]").forEach(b=>b.onclick=()=>{ S.stories.splice(+b.dataset.storyDelete,1); save(); render(); });
   const docCreate=$("#doc-create");
   if (docCreate) docCreate.onsubmit=async e=>{
     e.preventDefault(); const type=$("#doc-type").value, brief=$("#doc-brief").value.trim();
     toast("Scratch is creating your document…");
     const body=await sendChat(`Create a ${type}. Brief: ${brief||"Use my saved context"}. Complete professional document, mark missing facts [add: ...].`,"document");
+    if(!body){ toast("Document not created — chat failed, tap Retry in Chat"); return; }
     S.documents.unshift({id:uid(),title:(brief||type).slice(0,64),type,body,at:new Date().toISOString()});
     S.usage.documents++; save(); render();
   };
@@ -1054,20 +1139,33 @@ function bind() {
       <div class="row" style="justify-content:flex-end"><button class="btn" id="doc-cancel">Cancel</button>
       <button class="btn primary" id="doc-save">Save</button></div>`);
     $("#doc-cancel").onclick=closeModal;
-    $("#doc-save").onclick=()=>{ d.title=$("#doc-title").value; d.body=$("#doc-body").value; save(); closeModal(); render(); };
+    $("#doc-save").onclick=()=>{ d.versions=d.versions||[]; if(d.body!==$("#doc-body").value) d.versions.unshift({body:d.body,at:new Date().toLocaleString()}); d.title=$("#doc-title").value; d.body=$("#doc-body").value; save(); closeModal(); render(); };
   });
   $$("[data-doc-improve]").forEach(b=>b.onclick=async ()=>{
     const d=S.documents[+b.dataset.docImprove]; toast("Improving…");
-    d.body=await sendChat("Improve this document professionally. Return only the improved document:\n\n"+d.body,"document");
-    save(); render();
+    const out=await sendChat("Improve this document professionally. Return only the improved document:\n\n"+d.body,"document");
+    if(out){ d.versions=d.versions||[]; d.versions.unshift({body:d.body,at:new Date().toLocaleString()}); d.body=out; save(); }
+    render();
+  });
+  $$("[data-doc-transform]").forEach(b=>b.onclick=async ()=>{
+    const [i,kind]=b.dataset.docTransform.split("|"); const d=S.documents[+i]; toast("Working…");
+    const out=await sendChat(`${kind==="shorten"?"Shorten":kind==="formal"?"Make formal and professional":"Expand with useful detail"} this document. Return only the document:\n\n`+d.body,"document");
+    if(out){ d.versions=d.versions||[]; d.versions.unshift({body:d.body,at:new Date().toLocaleString()}); d.body=out; save(); }
+    render();
+  });
+  $$("[data-doc-versions]").forEach(b=>b.onclick=()=>{ const d=S.documents[+b.dataset.docVersions];
+    modal(`<h3>Versions</h3>${(d.versions||[]).map((v,vi)=>`<div class="item"><p class="muted small">${esc(v.at)}</p><p class="muted small">${esc(v.body.slice(0,160))}…</p><button class="btn small" data-doc-restore="${b.dataset.docVersions}|${vi}">Restore</button></div>`).join("")}<button class="btn" onclick="document.querySelector('#modal-root').innerHTML=''">Close</button>`);
+    $$("[data-doc-restore]").forEach(x=>x.onclick=()=>{ const [di,vi]=x.dataset.docRestore.split("|"); const doc=S.documents[+di];
+      doc.versions.unshift({body:doc.body,at:new Date().toLocaleString()}); doc.body=doc.versions[+vi+1].body; save(); closeModal(); render(); });
   });
   $$("[data-doc-export]").forEach(b=>b.onclick=()=>{
     const d=S.documents[+b.dataset.docExport];
     modal(`<h3>Export document</h3><p class="muted">Choose a format.</p><div class="row">
       <button class="btn" id="exp-txt">Text</button><button class="btn" id="exp-md">Markdown</button>
-      <button class="btn primary" id="exp-pdf">Print / PDF</button></div>`);
+      <button class="btn" id="exp-word">Word</button><button class="btn primary" id="exp-pdf">Print / PDF</button></div>`);
     $("#exp-txt").onclick=()=>download(d.title+".txt",d.body);
     $("#exp-md").onclick=()=>download(d.title+".md","# "+d.title+"\n\n"+d.body,"text/markdown");
+    $("#exp-word").onclick=()=>download(d.title+".doc",`<html><head><meta charset="utf-8"><title>${esc(d.title)}</title></head><body><h1>${esc(d.title)}</h1><pre style="font-family:Georgia,serif;white-space:pre-wrap;line-height:1.6">${esc(d.body)}</pre></body></html>`,"application/msword");
     $("#exp-pdf").onclick=()=>{ const w=open("","_blank"); w.document.write(`<title>${esc(d.title)}</title><pre style="font-family:Georgia,serif;white-space:pre-wrap;line-height:1.6;padding:40px">${esc(d.body)}</pre>`); w.document.close(); w.print(); };
   });
   $$("[data-doc-delete]").forEach(b=>b.onclick=()=>{ S.documents.splice(+b.dataset.docDelete,1); save(); render(); });
@@ -1078,18 +1176,40 @@ function bind() {
   $$("[data-goal-progress]").forEach(b=>b.onclick=()=>{ const g=S.goals[+b.dataset.goalProgress]; g.progress=Math.min(100,(g.progress||0)+10); save(); render(); });
   $$("[data-goal-task]").forEach(b=>b.onclick=()=>{ const g=S.goals[+b.dataset.goalTask];
     S.work.unshift({id:uid(),title:"Next step: "+g.title,status:"needs",note:g.why||""}); save(); go("work"); });
+  $$("[data-goal-milestone]").forEach(b=>b.onclick=()=>{ const g=S.goals[+b.dataset.goalMilestone];
+    modal(`<h3>Add milestone</h3><label class="field">Milestone<input class="input" id="ms-title" placeholder="Finish portfolio"></label><div class="row" style="justify-content:flex-end"><button class="btn" id="ms-cancel">Cancel</button><button class="btn primary" id="ms-save">Save</button></div>`);
+    $("#ms-cancel").onclick=closeModal;
+    $("#ms-save").onclick=()=>{ const t=$("#ms-title").value.trim(); if(t){ g.milestones=g.milestones||[]; g.milestones.push({title:t,done:false}); save(); } closeModal(); render(); };
+  });
+  $$("[data-milestone]").forEach(c=>c.onchange=()=>{ const [gi,mi]=c.dataset.milestone.split("|"); const g=S.goals[+gi];
+    g.milestones[+mi].done=c.checked;
+    g.progress=g.milestones.length?Math.round(g.milestones.filter(m=>m.done).length/g.milestones.length*100):g.progress;
+    save(); render(); });
   $$("[data-goal-delete]").forEach(b=>b.onclick=()=>{ S.goals.splice(+b.dataset.goalDelete,1); save(); render(); });
   const moneyForm=$("#money-form");
   if (moneyForm) moneyForm.onsubmit=e=>{ e.preventDefault();
     S.money.push({id:uid(),type:$("#money-type").value,amount:+$("#money-amount").value,note:$("#money-note").value,date:new Date().toISOString().slice(0,10)});
     save(); render(); };
+  const budgetForm=$("#budget-form");
+  if (budgetForm) budgetForm.onsubmit=e=>{ e.preventDefault(); const cat=$("#budget-cat").value.trim(), limit=+$("#budget-limit").value;
+    if(cat&&limit>0){ S.budgets[cat]=limit; save(); render(); } };
   $$("[data-money-delete]").forEach(b=>b.onclick=()=>{ S.money=S.money.filter(m=>m.id!==b.dataset.moneyDelete); save(); render(); });
   const workForm=$("#work-form");
   if (workForm) workForm.onsubmit=e=>{ e.preventDefault();
     S.work.unshift({id:uid(),title:$("#work-title").value,status:"needs",note:""}); save(); render(); };
   $$("[data-work-done]").forEach(b=>b.onclick=()=>{ const w=S.work.find(x=>x.id===b.dataset.workDone); if(w)w.status="done"; save(); render(); });
   $$("[data-work-delete]").forEach(b=>b.onclick=()=>{ S.work=S.work.filter(x=>x.id!==b.dataset.workDelete); save(); render(); });
-  $$("[data-approve]").forEach(b=>b.onclick=()=>{ S.approvals[+b.dataset.approve].status="approved"; save(); render(); toast("Approved. Scratch will carry out the exact action."); });
+  $$("[data-work-move]").forEach(b=>b.onclick=()=>{ const w=S.work.find(x=>x.id===b.dataset.workMove); if(!w)return;
+    const order=["needs","running","waiting","done"]; w.status=order[(order.indexOf(w.status)+1)%order.length]; save(); render(); });
+  $$("[data-work-follow]").forEach(b=>b.onclick=()=>{ const w=S.work.find(x=>x.id===b.dataset.workFollow); if(!w)return;
+    modal(`<h3>Follow-up</h3><label class="field">Date<input class="input" id="fu-date" type="date"></label><div class="row" style="justify-content:flex-end"><button class="btn" id="fu-cancel">Cancel</button><button class="btn primary" id="fu-save">Save</button></div>`);
+    $("#fu-cancel").onclick=closeModal;
+    $("#fu-save").onclick=()=>{ S.followUps=S.followUps||[]; S.followUps.unshift({id:uid(),title:w.title,date:$("#fu-date").value}); save(); closeModal(); toast("Follow-up saved"); };
+  });
+  const approvalForm=$("#approval-form");
+  if (approvalForm) approvalForm.onsubmit=e=>{ e.preventDefault();
+    S.approvals.unshift({id:uid(),title:$("#approval-title").value,body:$("#approval-body").value,status:"waiting"}); save(); render(); };
+  $$("[data-approve]").forEach(b=>b.onclick=()=>{ const a=S.approvals[+b.dataset.approve]; a.status="approved"; S.work.unshift({id:uid(),title:"Approved: "+a.title,status:"running",note:a.body||""}); save(); render(); toast("Approved and added to Work running."); });
   $$("[data-reject]").forEach(b=>b.onclick=()=>{ S.approvals[+b.dataset.reject].status="rejected"; save(); render(); });
   const pmForm=$("#pm-form");
   if (pmForm) pmForm.onsubmit=e=>{ e.preventDefault(); const kind=pmForm.dataset.kind;
@@ -1100,6 +1220,12 @@ function bind() {
     (kind==="people"?S.people:S.memory).splice(+i,1); save(); render(); });
   const browserForm=$("#browser-form");
   if (browserForm) browserForm.onsubmit=e=>{ e.preventDefault(); const v=$("#browser-input").value.trim(); if(v) startBrowserTask(v); };
+  const browserInstruct=$("#browser-instruct");
+  if (browserInstruct) browserInstruct.onsubmit=async e=>{ e.preventDefault(); const v=$("#browser-instruct-text").value.trim(); if(!v||!browserTask?.id)return;
+    const data=await api("/api/browser/action",{method:"POST",body:{taskId:browserTask.id,action:"instruct",instruction:v},allowError:true}).catch(err=>({ok:false,message:err.message}));
+    toast(data.ok?"Instruction sent":(data.message||"Could not send instruction")); };
+  const fbConsent=$("#feedback-consent");
+  if (fbConsent) fbConsent.onchange=()=>{ S.settings.feedbackConsent=fbConsent.checked; save(false); toast("Saved"); };
   const menuSearch=$("#menu-search");
   if (menuSearch) menuSearch.oninput=()=>{
     const q=menuSearch.value.toLowerCase();
@@ -1145,7 +1271,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=8", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=9", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
@@ -1176,7 +1302,7 @@ addEventListener("scratch-installed", () => { toast("Scratch installed"); render
   }
   try {
     const me=await api("/api/auth/me",{allowError:true});
-    if (me.ok && me.user) { S.user=me.user; S.localMode=false; if(view==="landing") view="home"; }
+    if (me.ok && me.user) { S.user=me.user; S.localMode=false; await pullData(); if(view==="landing") view="home"; }
   } catch {}
   if (params.get("billing")) toast("Billing return received. Plan updates after payment confirmation.");
   render();

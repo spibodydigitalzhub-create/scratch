@@ -374,3 +374,9 @@ img,svg,video{max-width:100%}
 .msg .who{margin-bottom:4px}
 .msg:empty{display:none}
 @media(max-width:560px){.msg{max-width:85%;padding:9px 13px}.chat-list{padding:12px 4px 8px;gap:8px}}
+
+/* v9 parity: compact actions, tappable next step */
+button.next-step{font:inherit;color:inherit;border:1px solid var(--border)}
+.msg .react-btn{position:static;display:inline-flex;margin:6px 4px 0 0;vertical-align:middle}
+.chat-list .msg{height:fit-content;min-height:0}
+.feature-tile{min-height:74px}
