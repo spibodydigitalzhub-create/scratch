@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Scratch logo">
+  <title>Scratch — your second self</title>
+  <!-- Orange S path = building from scratch; two white heads = you and your second self; black diagonal = the scratch cut. -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff9a3d"/></linearGradient></defs>
+  <rect width="512" height="512"  fill="#0b0b0f"/>
+  <g transform="translate(56.3 56.3) scale(0.78)">
+    <path d="M352 158 C330 104 272 88 226 104 C164 126 146 182 178 224 C204 258 252 264 296 280 C352 300 374 342 348 392 C322 442 252 456 202 430 C166 412 148 384 146 350" fill="none" stroke="url(#g)" stroke-width="56" stroke-linecap="round"/>
+    <path d="M196 300 L332 198" stroke="#0b0b0f" stroke-width="15" stroke-linecap="round"/>
+    <circle cx="360" cy="138" r="36" fill="#ffffff"/>
+    <circle cx="146" cy="350" r="24" fill="#ffffff"/>
+  </g>
+</svg>

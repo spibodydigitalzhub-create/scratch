@@ -3,9 +3,6 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.go" }
   ],
-  "functions": {
-    "api/index.go": { "maxDuration": 60 }
-  },
   "headers": [
     {
       "source": "/(.*)",
