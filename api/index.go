@@ -11,7 +11,9 @@
 //	GET  /api/auth/me
 //	GET|PUT /api/data?namespace=   per-user JSON sync (Neon Postgres)
 //	POST /api/feedback
-//	GET  /api/connections          OAuth-ready provider states
+//	GET  /api/connections          per-user account connection states
+//	POST /api/connections/<p>/start|disconnect|check, GET .../callback (OAuth)
+//	GET  /api/connections/read?kind=email|calendar|drive|github (read-only)
 //	POST /api/billing/checkout     Paystack (honest not-live until keys set)
 //	POST /api/billing/webhook      Paystack webhook, signature verified
 //	POST /api/browser/tasks        proxy to BROWSER_WORKER_URL (honest 503 until set)
@@ -24,6 +26,8 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -338,6 +342,7 @@ func ensureSchema(ctx context.Context) error {
 		`CREATE TABLE IF NOT EXISTS app_data (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, namespace TEXT NOT NULL, data JSONB NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, namespace))`,
 		`CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, user_id TEXT, rating INT, comment TEXT, context TEXT, created_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS billing_events (id TEXT PRIMARY KEY, user_id TEXT, event TEXT, reference TEXT, payload JSONB, created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS connections (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, identity TEXT, identity_id TEXT, access_token_enc TEXT NOT NULL, refresh_token_enc TEXT, scope TEXT, status TEXT NOT NULL DEFAULT 'connected', expires_at TEXT, last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_id, provider))`,
 	}
 	// Fast path: one Neon batch round trip (one statement per entry).
 	if err := dbBatch(ctx, statements); err == nil {
@@ -706,10 +711,14 @@ type geminiPart struct {
 }
 
 func callGeminiOnce(ctx context.Context, model string, contents []map[string]any, generationConfig map[string]any, system string) (map[string]any, int, error) {
+	return callGeminiOnceTools(ctx, model, contents, generationConfig, system, nil)
+}
+func callGeminiOnceTools(ctx context.Context, model string, contents []map[string]any, generationConfig map[string]any, system string, tools []map[string]any) (map[string]any, int, error) {
     key := geminiKey()
     if key == "" { return nil, 0, fmt.Errorf("GEMINI_API_KEY not set") }
     payload := map[string]any{"contents": contents}
     if generationConfig != nil { payload["generationConfig"] = generationConfig }
+    if len(tools) > 0 { payload["tools"] = tools }
     if system != "" { payload["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": system}}} }
     body, _ := json.Marshal(payload)
     req, err := http.NewRequestWithContext(ctx, http.MethodPost, geminiBase+model+":generateContent", bytes.NewReader(body))
@@ -760,6 +769,36 @@ func geminiText(out map[string]any) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func groundingSources(out map[string]any) []map[string]any {
+	cands, _ := out["candidates"].([]any)
+	if len(cands) == 0 {
+		return nil
+	}
+	c0, _ := cands[0].(map[string]any)
+	meta, _ := c0["groundingMetadata"].(map[string]any)
+	chunks, _ := meta["groundingChunks"].([]any)
+	seen := map[string]bool{}
+	var sources []map[string]any
+	for _, ch := range chunks {
+		cm, _ := ch.(map[string]any)
+		web, _ := cm["web"].(map[string]any)
+		uri, _ := web["uri"].(string)
+		title, _ := web["title"].(string)
+		if uri == "" || seen[uri] || !(strings.HasPrefix(uri, "https://") || strings.HasPrefix(uri, "http://")) {
+			continue
+		}
+		seen[uri] = true
+		if title == "" {
+			title = uri
+		}
+		sources = append(sources, map[string]any{"title": title, "url": uri})
+		if len(sources) >= 8 {
+			break
+		}
+	}
+	return sources
 }
 
 func geminiInlineAudio(out map[string]any) (data string, mime string) {
@@ -880,6 +919,55 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 		system += "\n\nStory mode: tell one engaging scene, then offer 3 choices plus invite the owner's own move. Historical stories stay truthful; label dramatisation. Never invent Likpakpaln words."
 	case "document":
 		system += "\n\nDocument mode: produce a complete professional document. Mark missing facts as [add: ...]."
+	case "research":
+		system += "\n\nResearch mode: use Google Search grounding for current facts. Answer directly, cite what the sources support, and say plainly when sources do not settle a point. Today is " + time.Now().UTC().Format("2 January 2006") + " (UTC)."
+	}
+	if in.Mode == "research" {
+		tools := []map[string]any{{"google_search": map[string]any{}}}
+		var fallbackReply string
+		for _, model := range geminiModels() {
+			out, _, err := callGeminiOnceTools(r.Context(), model, contents,
+				map[string]any{"temperature": 0.4, "maxOutputTokens": 2048}, system, tools)
+			if err != nil {
+				continue
+			}
+			reply := geminiText(out)
+			if reply == "" {
+				continue
+			}
+			sources := groundingSources(out)
+			if len(sources) > 0 {
+				writeJSON(w, 200, map[string]any{"ok": true, "provider": "gemini-research",
+					"research": true, "liveSearch": true, "reply": reply,
+					"sources": sources, "emotion": detectEmotion(last)})
+				return
+			}
+			if fallbackReply == "" {
+				fallbackReply = reply
+			}
+		}
+		note := "Live search is unavailable right now, so this answer is from my knowledge, not live sources.\n\n"
+		if fallbackReply != "" {
+			writeJSON(w, 200, map[string]any{"ok": true, "provider": "gemini",
+				"research": true, "liveSearch": false, "reply": note + fallbackReply,
+				"sources": []map[string]any{}, "emotion": detectEmotion(last)})
+			return
+		}
+		out, err := callGemini(r.Context(), env("GEMINI_MODEL", defaultModel), contents,
+			map[string]any{"temperature": 0.7, "maxOutputTokens": 2048}, system)
+		if err != nil {
+			fail(w, 502, "ai_unavailable", "Scratch brain could not answer ("+lastGeminiDiag+"). Tap Retry.")
+			return
+		}
+		reply := geminiText(out)
+		if reply == "" {
+			fail(w, 502, "ai_empty", "Scratch got an empty reply. Try again.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "provider": "gemini",
+			"research": true, "liveSearch": false, "reply": note + reply,
+			"sources": []map[string]any{}, "emotion": detectEmotion(last)})
+		return
 	}
 	out, err := callGemini(r.Context(), env("GEMINI_MODEL", defaultModel), contents,
 		map[string]any{"temperature": 0.7, "maxOutputTokens": 2048}, system)
@@ -1147,36 +1235,1009 @@ func handleFeedback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "stored": true, "message": "Thank you. Your comment helps Scratch grow."})
 }
 
-func handleConnections(w http.ResponseWriter, r *http.Request) {
-	type provider struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Status string `json:"status"` // oauth_ready | setup_required | browser
-		Note   string `json:"note"`
+// ---------- account connections (real OAuth, read-only first) ----------
+//
+// Google (Gmail+Calendar+Drive, one consent), GitHub, Microsoft
+// (Outlook mail+calendar), Slack and Meta (Facebook/Instagram/Threads)
+// use the authorization-code flow with a state nonce and PKCE where the
+// provider supports it. Tokens are AES-GCM encrypted at rest with
+// CONNECTIONS_ENCRYPTION_KEY; without that key nothing is stored and
+// every provider honestly reports founder setup required. Tokens are
+// never logged and never returned to the client. LinkedIn, WhatsApp,
+// X and YouTube stay Cloud Browser (worker-dependent), never fake OAuth.
+
+type oauthProvider struct {
+	ID          string
+	Label       string
+	AuthURL     string
+	TokenURL    string
+	Scopes      string
+	UserScopes  string // Slack user scopes
+	ClientIDEnv string
+	SecretEnv   string
+	PKCE        bool
+	ExtraAuth   map[string]string
+	SetupSteps  []string
+}
+
+var oauthProviders = map[string]oauthProvider{
+	"google": {
+		ID: "google", Label: "Google", PKCE: true,
+		AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
+		TokenURL: "https://oauth2.googleapis.com/token",
+		Scopes: "openid email profile https://www.googleapis.com/auth/gmail.readonly " +
+			"https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly",
+		ClientIDEnv: "GOOGLE_CLIENT_ID", SecretEnv: "GOOGLE_CLIENT_SECRET",
+		ExtraAuth: map[string]string{"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
+		SetupSteps: []string{
+			"Open console.cloud.google.com on your phone and sign in with your Google account.",
+			"Create a project named Scratch (or pick your project).",
+			"APIs & Services → Library: enable Gmail API, Google Calendar API and Google Drive API.",
+			"APIs & Services → OAuth consent screen: External, app name Scratch, your email as support and developer contact. Add yourself as a test user while the app is in Testing.",
+			"APIs & Services → Credentials → Create credentials → OAuth client ID → Web application. Name it Scratch.",
+			"Under Authorized redirect URIs, paste the exact redirect URI below. Save.",
+			"Copy the Client ID and Client secret into Vercel as GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Never paste them in chat.",
+			"Also add CONNECTIONS_ENCRYPTION_KEY in Vercel: a long random secret only you keep (32+ characters). Then redeploy.",
+		},
+	},
+	"github": {
+		ID: "github", Label: "GitHub",
+		AuthURL:     "https://github.com/login/oauth/authorize",
+		TokenURL:    "https://github.com/login/oauth/access_token",
+		Scopes:      "read:user user:email",
+		ClientIDEnv: "GITHUB_CLIENT_ID", SecretEnv: "GITHUB_CLIENT_SECRET",
+		SetupSteps: []string{
+			"Open github.com → Settings → Developer settings → OAuth Apps → New OAuth App.",
+			"Application name: Scratch. Homepage URL: your Scratch address.",
+			"Authorization callback URL: paste the exact redirect URI below. Register application.",
+			"Copy the Client ID, then Generate a new client secret.",
+			"Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel. Never paste them in chat.",
+			"Also add CONNECTIONS_ENCRYPTION_KEY in Vercel (long random secret, 32+ characters). Then redeploy.",
+		},
+	},
+	"microsoft": {
+		ID: "microsoft", Label: "Microsoft", PKCE: true,
+		AuthURL:     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+		TokenURL:    "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+		Scopes:      "openid email profile offline_access User.Read Mail.Read Calendars.Read",
+		ClientIDEnv: "MICROSOFT_CLIENT_ID", SecretEnv: "MICROSOFT_CLIENT_SECRET",
+		SetupSteps: []string{
+			"Open portal.azure.com → Microsoft Entra ID → App registrations → New registration. Name: Scratch.",
+			"Supported account types: accounts in any organizational directory and personal Microsoft accounts.",
+			"Redirect URI: platform Web, paste the exact redirect URI below. Register.",
+			"Certificates & secrets → New client secret. Copy the secret value at once.",
+			"API permissions → Microsoft Graph delegated: User.Read, Mail.Read, Calendars.Read, offline_access.",
+			"Add MICROSOFT_CLIENT_ID (Application/client ID) and MICROSOFT_CLIENT_SECRET in Vercel, plus CONNECTIONS_ENCRYPTION_KEY. Then redeploy.",
+		},
+	},
+	"slack": {
+		ID: "slack", Label: "Slack",
+		AuthURL:     "https://slack.com/oauth/v2/authorize",
+		TokenURL:    "https://slack.com/api/oauth.v2.access",
+		UserScopes:  "channels:read,channels:history,users:read",
+		ClientIDEnv: "SLACK_CLIENT_ID", SecretEnv: "SLACK_CLIENT_SECRET",
+		SetupSteps: []string{
+			"Open api.slack.com/apps → Create New App → From scratch. Name: Scratch, pick your workspace.",
+			"OAuth & Permissions → Redirect URLs: paste the exact redirect URI below and Save.",
+			"OAuth & Permissions → User Token Scopes: add channels:read, channels:history, users:read.",
+			"Basic Information: copy Client ID and Client Secret.",
+			"Add SLACK_CLIENT_ID and SLACK_CLIENT_SECRET in Vercel, plus CONNECTIONS_ENCRYPTION_KEY. Then redeploy.",
+		},
+	},
+	"meta": {
+		ID: "meta", Label: "Meta",
+		AuthURL:     "https://www.facebook.com/v21.0/dialog/oauth",
+		TokenURL:    "https://graph.facebook.com/v21.0/oauth/access_token",
+		Scopes:      "public_profile,email,pages_show_list,pages_read_engagement,instagram_basic",
+		ClientIDEnv: "META_APP_ID", SecretEnv: "META_APP_SECRET",
+		SetupSteps: []string{
+			"Open developers.facebook.com → My Apps → Create App. Name: Scratch.",
+			"Add Facebook Login product. Settings → Valid OAuth Redirect URIs: paste the exact redirect URI below. Save.",
+			"App settings → Basic: copy App ID and App Secret.",
+			"Add META_APP_ID and META_APP_SECRET in Vercel, plus CONNECTIONS_ENCRYPTION_KEY. Then redeploy.",
+			"Honest limit: Instagram and Pages permissions need Meta App Review before people outside app roles can connect. Your own account works first as app admin/tester. Threads uses its own Threads app/API in Meta, so Threads stays limited until that is set up and approved.",
+		},
+	},
+}
+
+func connectionsKey() []byte {
+	raw := cleanEnvValue(os.Getenv("CONNECTIONS_ENCRYPTION_KEY"))
+	if len(raw) < 32 {
+		return nil
 	}
-	mk := func(id, name, envKey, note string) provider {
-		status := "setup_required"
-		if strings.TrimSpace(os.Getenv(envKey)) != "" {
-			status = "oauth_ready"
+	if b, err := base64.StdEncoding.DecodeString(raw); err == nil && len(b) == 32 {
+		return b
+	}
+	if b, err := hex.DecodeString(raw); err == nil && len(b) == 32 {
+		return b
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return sum[:]
+}
+
+func encryptToken(plain string) (string, error) {
+	key := connectionsKey()
+	if key == nil {
+		return "", fmt.Errorf("CONNECTIONS_ENCRYPTION_KEY not set")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(plain), nil)
+	return base64.StdEncoding.EncodeToString(sealed), nil
+}
+
+func decryptToken(enc string) (string, error) {
+	key := connectionsKey()
+	if key == nil {
+		return "", fmt.Errorf("CONNECTIONS_ENCRYPTION_KEY not set")
+	}
+	raw, err := base64.StdEncoding.DecodeString(enc)
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) <= gcm.NonceSize() {
+		return "", fmt.Errorf("stored token is damaged")
+	}
+	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+// appBaseURL only ever returns an allowlisted origin, never an
+// attacker-controlled host, so callbacks cannot become open redirects.
+func appBaseURL(r *http.Request) string {
+	allowed := map[string]bool{
+		"scratch-five-tau.vercel.app": true,
+		"scratch.spibody.online":      true,
+		"www.spibody.online":          false,
+	}
+	// Prefer the allowlisted host he actually opened (Vercel today,
+	// scratch.spibody.online once that domain is live), then APP_URL.
+	host := r.Header.Get("X-Forwarded-Host")
+	if host == "" {
+		host = r.Host
+	}
+	host = strings.ToLower(strings.TrimSpace(strings.Split(host, ",")[0]))
+	if allowed[host] {
+		return "https://" + host
+	}
+	if appURL := strings.TrimRight(cleanEnvValue(os.Getenv("APP_URL")), "/"); appURL != "" {
+		if u, err := url.Parse(appURL); err == nil && u.Scheme == "https" && allowed[u.Host] {
+			return "https://" + u.Host
 		}
-		return provider{id, name, status, note}
 	}
-	providers := []provider{
-		mk("gmail", "Gmail", "GOOGLE_CLIENT_ID", "Read mail, prepare reply drafts for your approval."),
-		mk("google-calendar", "Google Calendar", "GOOGLE_CLIENT_ID", "See your day, prepare events for approval."),
-		mk("google-drive", "Google Drive & Docs", "GOOGLE_CLIENT_ID", "Read documents you choose, create documents."),
-		mk("outlook", "Outlook Mail & Calendar", "MICROSOFT_CLIENT_ID", "Microsoft mail and calendar."),
-		mk("facebook", "Facebook", "META_APP_ID", "Pages, posts and messages where Meta allows."),
-		mk("instagram", "Instagram", "META_APP_ID", "Profile, posts and comments where Meta allows."),
-		mk("threads", "Threads", "META_APP_ID", "Posts and replies where Meta allows."),
-		mk("slack", "Slack", "SLACK_CLIENT_ID", "Channels you choose, drafts for approval."),
-		mk("github", "GitHub", "GITHUB_CLIENT_ID", "Repositories, issues and pull requests."),
-		{"linkedin", "LinkedIn", "browser", "Through Cloud Browser with your approval. No password in chat."},
-		{"whatsapp", "WhatsApp", "browser", "Through Cloud Browser QR sign-in you scan yourself."},
-		{"x", "X", "browser", "Through Cloud Browser with your approval."},
-		{"youtube", "YouTube", "browser", "Through Cloud Browser with your approval."},
+	return "https://scratch-five-tau.vercel.app"
+}
+
+func redirectURI(r *http.Request, provider string) string {
+	return appBaseURL(r) + "/api/connections/" + provider + "/callback"
+}
+
+func providerReady(p oauthProvider) bool {
+	return cleanEnvValue(os.Getenv(p.ClientIDEnv)) != "" &&
+		cleanEnvValue(os.Getenv(p.SecretEnv)) != "" &&
+		connectionsKey() != nil && dbConfigured()
+}
+
+func providerSetup(r *http.Request, p oauthProvider) map[string]any {
+	return map[string]any{
+		"id": p.ID, "provider": p.ID, "label": p.Label, "name": p.Label,
+		"setupRequired": true, "connected": false,
+		"redirectUri": redirectURI(r, p.ID),
+		"envVars":     []string{p.ClientIDEnv, p.SecretEnv, "CONNECTIONS_ENCRYPTION_KEY", "APP_URL"},
+		"setupSteps":  p.SetupSteps,
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "providers": providers})
+}
+
+type connectionRow struct {
+	Provider, Identity, IdentityID, Status, Scope, ExpiresAt, LastChecked string
+	AccessEnc, RefreshEnc                                                  string
+}
+
+func loadConnection(ctx context.Context, userID, provider string) (*connectionRow, error) {
+	rows, err := dbQuery(ctx,
+		`SELECT provider,identity,identity_id,status,scope,expires_at,last_checked_at,access_token_enc,refresh_token_enc
+		 FROM connections WHERE user_id=$1 AND provider=$2`, userID, provider)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	r := rows[0]
+	return &connectionRow{
+		Provider: rowString(r, "provider"), Identity: rowString(r, "identity"),
+		IdentityID: rowString(r, "identity_id"), Status: rowString(r, "status"),
+		Scope: rowString(r, "scope"), ExpiresAt: rowString(r, "expires_at"),
+		LastChecked: rowString(r, "last_checked_at"),
+		AccessEnc:   rowString(r, "access_token_enc"), RefreshEnc: rowString(r, "refresh_token_enc"),
+	}, nil
+}
+
+func handleConnections(w http.ResponseWriter, r *http.Request) {
+	// Status is per signed-in user; signed-out callers only see setup
+	// states, never anyone's identity.
+	var me *user
+	if u, err := currentUser(r); err == nil {
+		me = u
+	}
+	rows := map[string]*connectionRow{}
+	if me != nil && dbConfigured() {
+		if err := ensureSchema(r.Context()); err == nil {
+			dbRows, _ := dbQuery(r.Context(),
+				`SELECT provider,identity,identity_id,status,scope,expires_at,last_checked_at,access_token_enc,refresh_token_enc
+				 FROM connections WHERE user_id=$1`, me.ID)
+			for _, row := range dbRows {
+				cr := &connectionRow{
+					Provider: rowString(row, "provider"), Identity: rowString(row, "identity"),
+					IdentityID: rowString(row, "identity_id"), Status: rowString(row, "status"),
+					Scope: rowString(row, "scope"), ExpiresAt: rowString(row, "expires_at"),
+					LastChecked: rowString(row, "last_checked_at"),
+					AccessEnc:   rowString(row, "access_token_enc"), RefreshEnc: rowString(row, "refresh_token_enc"),
+				}
+				rows[cr.Provider] = cr
+			}
+		}
+	}
+	type svc struct{ id, label, provider, group, note string }
+	services := []svc{
+		{"gmail", "Gmail", "google", "Google", "Recent unread mail summary. Reply drafts for approval only, nothing sends."},
+		{"google-calendar", "Google Calendar", "google", "Google", "Today and upcoming events, read-only."},
+		{"google-drive", "Google Drive", "google", "Google", "Recent Drive files, read-only."},
+		{"outlook", "Outlook Mail & Calendar", "microsoft", "Microsoft", "Unread mail and upcoming events, read-only."},
+		{"github", "GitHub", "github", "GitHub", "Your repositories and assigned issues, read-only."},
+		{"slack", "Slack", "slack", "Slack", "Channels you can read. Drafts for approval only."},
+		{"facebook", "Facebook", "meta", "Meta", "Profile and Pages where Meta permissions allow. App Review limits apply."},
+		{"instagram", "Instagram", "meta", "Meta", "Profile where Meta permissions allow. App Review limits apply."},
+		{"threads", "Threads", "meta", "Meta", "Threads needs its own Meta Threads app and approval; limited until then."},
+	}
+	providers := []map[string]any{}
+	for _, s := range services {
+		p := oauthProviders[s.provider]
+		row := rows[s.provider]
+		connected := row != nil && row.Status == "connected"
+		needsReconnect := row != nil && row.Status != "connected"
+		entry := map[string]any{
+			"id": s.id, "label": s.label, "name": s.label, "provider": s.provider,
+			"group": s.group, "note": s.note, "browser": false,
+			"connected": connected, "needsReconnect": needsReconnect,
+			"setupRequired": !providerReady(p),
+			"redirectUri":   redirectURI(r, s.provider),
+			"envVars":       []string{p.ClientIDEnv, p.SecretEnv, "CONNECTIONS_ENCRYPTION_KEY", "APP_URL"},
+			"setupSteps":    p.SetupSteps,
+			"status":        "setup_required",
+		}
+		if providerReady(p) {
+			entry["status"] = "oauth_ready"
+		}
+		if connected {
+			entry["status"] = "connected"
+			entry["identity"] = row.Identity
+			entry["lastChecked"] = row.LastChecked
+		}
+		if needsReconnect {
+			entry["status"] = "reconnect"
+			entry["identity"] = row.Identity
+			entry["lastChecked"] = row.LastChecked
+		}
+		providers = append(providers, entry)
+	}
+	for _, b := range []svc{
+		{"linkedin", "LinkedIn", "", "Cloud Browser", "Through Cloud Browser with your approval. No password in chat."},
+		{"whatsapp", "WhatsApp", "", "Cloud Browser", "Through Cloud Browser QR sign-in you scan yourself."},
+		{"x", "X", "", "Cloud Browser", "Through Cloud Browser with your approval."},
+		{"youtube", "YouTube", "", "Cloud Browser", "Through Cloud Browser with your approval."},
+	} {
+		providers = append(providers, map[string]any{
+			"id": b.id, "label": b.label, "name": b.label, "provider": "",
+			"group": b.group, "note": b.note, "browser": true,
+			"connected": false, "setupRequired": false, "status": "browser",
+		})
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "signedIn": me != nil, "providers": providers})
+}
+
+// OAuth state cookie: state nonce + PKCE verifier, HMAC-signed, short-lived.
+func oauthStateCookie(w http.ResponseWriter, r *http.Request, provider, userID, state, verifier string) {
+	payload, _ := json.Marshal(map[string]string{
+		"provider": provider, "user": userID, "state": state, "verifier": verifier,
+		"exp": strconv.FormatInt(time.Now().Add(10*time.Minute).Unix(), 10),
+	})
+	mac := hmac.New(sha256.New, connectionsKey())
+	mac.Write(payload)
+	value := base64.RawURLEncoding.EncodeToString(payload) + "." +
+		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("x-forwarded-proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name: "scratch_oauth_state", Value: value, Path: "/api/connections",
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: 600,
+	})
+}
+
+func readOAuthState(r *http.Request, provider, userID, state string) (string, bool) {
+	c, err := r.Cookie("scratch_oauth_state")
+	if err != nil || connectionsKey() == nil {
+		return "", false
+	}
+	parts := strings.Split(c.Value, ".")
+	if len(parts) != 2 {
+		return "", false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", false
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, connectionsKey())
+	mac.Write(payload)
+	if subtle.ConstantTimeCompare(sig, mac.Sum(nil)) != 1 {
+		return "", false
+	}
+	var data map[string]string
+	if json.Unmarshal(payload, &data) != nil {
+		return "", false
+	}
+	exp, _ := strconv.ParseInt(data["exp"], 10, 64)
+	if time.Now().Unix() > exp {
+		return "", false
+	}
+	if data["provider"] != provider || data["user"] != userID ||
+		subtle.ConstantTimeCompare([]byte(data["state"]), []byte(state)) != 1 {
+		return "", false
+	}
+	return data["verifier"], true
+}
+
+func handleConnectionStart(w http.ResponseWriter, r *http.Request, p oauthProvider) {
+	me, err := currentUser(r)
+	if err != nil {
+		fail(w, 401, "not_signed_in", "Log in to Scratch first, then connect accounts. Tokens are stored encrypted on the server.")
+		return
+	}
+	if !providerReady(p) {
+		writeJSON(w, 200, map[string]any{"ok": false, "setupRequired": true,
+			"message":  p.Label + " is not set up yet. Follow the founder setup steps, then tap Connect again.",
+			"provider": providerSetup(r, p)})
+		return
+	}
+	if err := ensureSchema(r.Context()); err != nil {
+		fail(w, 503, "database_unavailable", "Scratch database is waking up. Try again in a few seconds.")
+		return
+	}
+	state := randomHex(24)
+	verifier := ""
+	q := url.Values{}
+	q.Set("client_id", cleanEnvValue(os.Getenv(p.ClientIDEnv)))
+	q.Set("redirect_uri", redirectURI(r, p.ID))
+	q.Set("response_type", "code")
+	q.Set("state", state)
+	if p.Scopes != "" {
+		q.Set("scope", p.Scopes)
+	}
+	if p.UserScopes != "" {
+		q.Set("user_scope", p.UserScopes)
+	}
+	for k, v := range p.ExtraAuth {
+		q.Set(k, v)
+	}
+	if p.PKCE {
+		verifier = randomHex(32)
+		sum := sha256.Sum256([]byte(verifier))
+		q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(sum[:]))
+		q.Set("code_challenge_method", "S256")
+	}
+	oauthStateCookie(w, r, p.ID, me.ID, state, verifier)
+	authURL := p.AuthURL + "?" + q.Encode()
+	if r.Method == http.MethodGet {
+		http.Redirect(w, r, authURL, http.StatusFound)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "authorizationUrl": authURL})
+}
+
+func providerTokenRequest(ctx context.Context, p oauthProvider, form url.Values) (map[string]any, error) {
+	if p.ID == "meta" {
+		// Meta token exchange is a GET with query parameters.
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+			p.TokenURL+"?"+form.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		var out map[string]any
+		if json.Unmarshal(raw, &out) != nil {
+			return nil, fmt.Errorf("provider sent an unreadable token reply")
+		}
+		if resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("provider token exchange failed (%d)", resp.StatusCode)
+		}
+		return out, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.TokenURL,
+		strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var out map[string]any
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, fmt.Errorf("provider sent an unreadable token reply")
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("provider token exchange failed (%d)", resp.StatusCode)
+	}
+	if okFlag, exists := out["ok"].(bool); exists && !okFlag {
+		return nil, fmt.Errorf("provider token exchange failed")
+	}
+	return out, nil
+}
+
+func providerGET(ctx context.Context, rawURL, token string) (any, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Scratch-by-Spidody")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		return nil, resp.StatusCode, fmt.Errorf("provider sent an unreadable reply")
+	}
+	return out, resp.StatusCode, nil
+}
+
+func mapOf(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+func arrOf(v any) []any {
+	a, _ := v.([]any)
+	return a
+}
+func strOf(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	s, _ := m[key].(string)
+	return s
+}
+
+func fetchIdentity(ctx context.Context, provider, token string) (string, string, error) {
+	switch provider {
+	case "google":
+		out, status, err := providerGET(ctx, "https://openidconnect.googleapis.com/v1/userinfo", token)
+		if err != nil || status >= 300 {
+			return "", "", fmt.Errorf("could not read Google identity")
+		}
+		m := mapOf(out)
+		id := strOf(m, "email")
+		if id == "" {
+			id = strOf(m, "name")
+		}
+		return id, strOf(m, "sub"), nil
+	case "github":
+		out, status, err := providerGET(ctx, "https://api.github.com/user", token)
+		if err != nil || status >= 300 {
+			return "", "", fmt.Errorf("could not read GitHub identity")
+		}
+		m := mapOf(out)
+		return strOf(m, "login"), fmt.Sprint(m["id"]), nil
+	case "microsoft":
+		out, status, err := providerGET(ctx, "https://graph.microsoft.com/v1.0/me", token)
+		if err != nil || status >= 300 {
+			return "", "", fmt.Errorf("could not read Microsoft identity")
+		}
+		m := mapOf(out)
+		id := strOf(m, "mail")
+		if id == "" {
+			id = strOf(m, "userPrincipalName")
+		}
+		return id, strOf(m, "id"), nil
+	case "slack":
+		out, status, err := providerGET(ctx, "https://slack.com/api/auth.test", token)
+		if err != nil || status >= 300 || mapOf(out)["ok"] != true {
+			return "", "", fmt.Errorf("could not read Slack identity")
+		}
+		m := mapOf(out)
+		id := strOf(m, "user")
+		if team := strOf(m, "team"); team != "" {
+			id = id + " (" + team + ")"
+		}
+		return id, strOf(m, "user_id"), nil
+	case "meta":
+		out, status, err := providerGET(ctx,
+			"https://graph.facebook.com/v21.0/me?fields=id,name,email", token)
+		if err != nil || status >= 300 {
+			return "", "", fmt.Errorf("could not read Meta identity")
+		}
+		m := mapOf(out)
+		id := strOf(m, "email")
+		if id == "" {
+			id = strOf(m, "name")
+		}
+		return id, strOf(m, "id"), nil
+	}
+	return "", "", fmt.Errorf("unknown provider")
+}
+
+func saveConnection(ctx context.Context, userID string, p oauthProvider,
+	identity, identityID, access, refresh, scope string, expiresIn float64) error {
+	accessEnc, err := encryptToken(access)
+	if err != nil {
+		return err
+	}
+	refreshEnc := ""
+	if refresh != "" {
+		if refreshEnc, err = encryptToken(refresh); err != nil {
+			return err
+		}
+	}
+	now := time.Now().UTC()
+	expiresAt := ""
+	if expiresIn > 0 {
+		expiresAt = now.Add(time.Duration(expiresIn) * time.Second).Format(time.RFC3339)
+	}
+	_, err = dbQuery(ctx,
+		`INSERT INTO connections (user_id,provider,identity,identity_id,access_token_enc,refresh_token_enc,scope,status,expires_at,last_checked_at,created_at,updated_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,'connected',$8,$9,$9,$9)
+		 ON CONFLICT (user_id,provider) DO UPDATE SET identity=EXCLUDED.identity,
+		   identity_id=EXCLUDED.identity_id, access_token_enc=EXCLUDED.access_token_enc,
+		   refresh_token_enc=CASE WHEN EXCLUDED.refresh_token_enc<>'' THEN EXCLUDED.refresh_token_enc ELSE connections.refresh_token_enc END,
+		   scope=EXCLUDED.scope, status='connected', expires_at=EXCLUDED.expires_at,
+		   last_checked_at=EXCLUDED.last_checked_at, updated_at=EXCLUDED.updated_at`,
+		userID, p.ID, identity, identityID, accessEnc, refreshEnc, scope,
+		expiresAt, now.Format(time.RFC3339))
+	return err
+}
+
+func handleConnectionCallback(w http.ResponseWriter, r *http.Request, p oauthProvider) {
+	base := appBaseURL(r)
+	me, err := currentUser(r)
+	if err != nil {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape("log in to Scratch first, then connect"), http.StatusFound)
+		return
+	}
+	if e := r.URL.Query().Get("error"); e != "" {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape(p.Label+" sign-in was cancelled or denied"), http.StatusFound)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+	verifier, ok := readOAuthState(r, p.ID, me.ID, state)
+	if code == "" || !ok {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape("sign-in state did not match; tap Connect and try again"), http.StatusFound)
+		return
+	}
+	// Clear the one-time state cookie.
+	http.SetCookie(w, &http.Cookie{Name: "scratch_oauth_state", Value: "", Path: "/api/connections", MaxAge: -1, HttpOnly: true})
+	form := url.Values{}
+	form.Set("client_id", cleanEnvValue(os.Getenv(p.ClientIDEnv)))
+	form.Set("client_secret", cleanEnvValue(os.Getenv(p.SecretEnv)))
+	form.Set("code", code)
+	form.Set("grant_type", "authorization_code")
+	form.Set("redirect_uri", redirectURI(r, p.ID))
+	if verifier != "" {
+		form.Set("code_verifier", verifier)
+	}
+	tok, err := providerTokenRequest(r.Context(), p, form)
+	if err != nil {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape(p.Label+" token exchange failed; check provider app setup"), http.StatusFound)
+		return
+	}
+	access := strOf(tok, "access_token")
+	refresh := strOf(tok, "refresh_token")
+	scope := strOf(tok, "scope")
+	expiresIn, _ := tok["expires_in"].(float64)
+	if p.ID == "slack" {
+		if authed := mapOf(tok["authed_user"]); authed != nil && strOf(authed, "access_token") != "" {
+			access = strOf(authed, "access_token")
+			scope = strOf(authed, "scope")
+		}
+	}
+	if access == "" {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape(p.Label+" returned no access token"), http.StatusFound)
+		return
+	}
+	identity, identityID, err := fetchIdentity(r.Context(), p.ID, access)
+	if err != nil {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		return
+	}
+	if err := ensureSchema(r.Context()); err != nil {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape("database waking up; try Connect again"), http.StatusFound)
+		return
+	}
+	if err := saveConnection(r.Context(), me.ID, p, identity, identityID, access, refresh, scope, expiresIn); err != nil {
+		http.Redirect(w, r, base+"/?connection_error="+url.QueryEscape("could not store the connection securely"), http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, base+"/?connected="+url.QueryEscape(p.Label), http.StatusFound)
+}
+
+// validAccessToken decrypts and refreshes (Google/Microsoft) when needed.
+func validAccessToken(ctx context.Context, userID string, p oauthProvider) (string, *connectionRow, error) {
+	row, err := loadConnection(ctx, userID, p.ID)
+	if err != nil || row == nil {
+		return "", nil, fmt.Errorf("not connected")
+	}
+	access, err := decryptToken(row.AccessEnc)
+	if err != nil {
+		return "", row, fmt.Errorf("stored token cannot be read; reconnect")
+	}
+	if row.ExpiresAt != "" {
+		exp, perr := time.Parse(time.RFC3339, row.ExpiresAt)
+		if perr == nil && time.Now().Add(60*time.Second).After(exp) {
+			if row.RefreshEnc == "" {
+				_, _ = dbQuery(ctx, `UPDATE connections SET status='reconnect' WHERE user_id=$1 AND provider=$2`, userID, p.ID)
+				return "", row, fmt.Errorf("connection expired; reconnect")
+			}
+			refresh, derr := decryptToken(row.RefreshEnc)
+			if derr != nil {
+				return "", row, fmt.Errorf("stored refresh token cannot be read; reconnect")
+			}
+			form := url.Values{}
+			form.Set("client_id", cleanEnvValue(os.Getenv(p.ClientIDEnv)))
+			form.Set("client_secret", cleanEnvValue(os.Getenv(p.SecretEnv)))
+			form.Set("grant_type", "refresh_token")
+			form.Set("refresh_token", refresh)
+			tok, terr := providerTokenRequest(ctx, p, form)
+			if terr != nil || strOf(tok, "access_token") == "" {
+				_, _ = dbQuery(ctx, `UPDATE connections SET status='reconnect' WHERE user_id=$1 AND provider=$2`, userID, p.ID)
+				return "", row, fmt.Errorf("connection expired; reconnect")
+			}
+			access = strOf(tok, "access_token")
+			expiresIn, _ := tok["expires_in"].(float64)
+			_ = saveConnection(ctx, userID, p, row.Identity, row.IdentityID,
+				access, strOf(tok, "refresh_token"), row.Scope, expiresIn)
+		}
+	}
+	return access, row, nil
+}
+
+func handleConnectionCheck(w http.ResponseWriter, r *http.Request, p oauthProvider) {
+	me, err := currentUser(r)
+	if err != nil {
+		fail(w, 401, "not_signed_in", "Log in first.")
+		return
+	}
+	token, row, err := validAccessToken(r.Context(), me.ID, p)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "needsReconnect": true, "message": err.Error()})
+		return
+	}
+	identity, identityID, err := fetchIdentity(r.Context(), p.ID, token)
+	if err != nil {
+		_, _ = dbQuery(r.Context(), `UPDATE connections SET status='reconnect' WHERE user_id=$1 AND provider=$2`, me.ID, p.ID)
+		writeJSON(w, 200, map[string]any{"ok": false, "needsReconnect": true,
+			"message": p.Label + " check failed. Tap Reconnect."})
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, _ = dbQuery(r.Context(),
+		`UPDATE connections SET identity=$3, identity_id=$4, status='connected', last_checked_at=$5, updated_at=$5
+		 WHERE user_id=$1 AND provider=$2`, me.ID, p.ID, identity, identityID, now)
+	_ = row
+	writeJSON(w, 200, map[string]any{"ok": true, "identity": identity, "lastChecked": now})
+}
+
+func revokeConnection(ctx context.Context, p oauthProvider, access string) {
+	// Best effort only; local deletion always happens.
+	switch p.ID {
+	case "google":
+		form := url.Values{"token": {access}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+			"https://oauth2.googleapis.com/revoke", strings.NewReader(form.Encode()))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if resp, err := httpClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
+		}
+	case "github":
+		body, _ := json.Marshal(map[string]string{"access_token": access})
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
+			"https://api.github.com/applications/"+cleanEnvValue(os.Getenv(p.ClientIDEnv))+"/token",
+			bytes.NewReader(body))
+		if err == nil {
+			req.SetBasicAuth(cleanEnvValue(os.Getenv(p.ClientIDEnv)), cleanEnvValue(os.Getenv(p.SecretEnv)))
+			req.Header.Set("Accept", "application/vnd.github+json")
+			if resp, err := httpClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
+		}
+	case "slack":
+		_, _, _ = providerGET(ctx, "https://slack.com/api/auth.revoke", access)
+	case "meta":
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
+			"https://graph.facebook.com/v21.0/me/permissions", nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+access)
+			if resp, err := httpClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
+		}
+	}
+}
+
+func handleConnectionDisconnect(w http.ResponseWriter, r *http.Request, p oauthProvider) {
+	me, err := currentUser(r)
+	if err != nil {
+		fail(w, 401, "not_signed_in", "Log in first.")
+		return
+	}
+	if row, _ := loadConnection(r.Context(), me.ID, p.ID); row != nil {
+		if access, derr := decryptToken(row.AccessEnc); derr == nil && access != "" {
+			revokeConnection(r.Context(), p, access)
+		}
+	}
+	if _, err := dbQuery(r.Context(),
+		`DELETE FROM connections WHERE user_id=$1 AND provider=$2`, me.ID, p.ID); err != nil {
+		fail(w, 503, "database_unavailable", "Could not disconnect right now. Try again.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "disconnected": p.ID})
+}
+
+func connectionNotReady(w http.ResponseWriter, r *http.Request, kind, providerID string) {
+	p := oauthProviders[providerID]
+	if !providerReady(p) {
+		writeJSON(w, 200, map[string]any{"ok": false, "setupRequired": true,
+			"message":  p.Label + " is not set up yet, so I cannot read your " + kind + ".",
+			"nextStep": "Open Connections and tap Connect on " + p.Label + " for the exact founder setup steps (create the provider app, paste the redirect URI, add the env keys in Vercel).",
+			"provider": providerSetup(r, p)})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": false, "needsConnect": true,
+		"message":  p.Label + " is not connected yet, so I cannot read your " + kind + ".",
+		"nextStep": "Open Connections and tap Connect on " + p.Label + ". Read-only first; drafts need your approval."})
+}
+
+func handleConnectionRead(w http.ResponseWriter, r *http.Request) {
+	me, err := currentUser(r)
+	if err != nil {
+		fail(w, 401, "not_signed_in", "Log in to Scratch first, then connect accounts.")
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	ctx := r.Context()
+	switch kind {
+	case "email":
+		if token, _, err := validAccessToken(ctx, me.ID, oauthProviders["google"]); err == nil {
+			out, status, err := providerGET(ctx,
+				"https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q="+url.QueryEscape("is:unread"), token)
+			if err == nil && status < 300 {
+				lines := []string{}
+				for _, item := range arrOf(mapOf(out)["messages"]) {
+					id := strOf(mapOf(item), "id")
+					if id == "" {
+						continue
+					}
+					msg, ms, merr := providerGET(ctx,
+						"https://gmail.googleapis.com/gmail/v1/users/me/messages/"+url.PathEscape(id)+
+							"?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date", token)
+					if merr != nil || ms >= 300 {
+						continue
+					}
+					mm := mapOf(msg)
+					headers := map[string]string{}
+					for _, h := range arrOf(mapOf(mm["payload"])["headers"]) {
+						headers[strings.ToLower(strOf(mapOf(h), "name"))] = strOf(mapOf(h), "value")
+					}
+					lines = append(lines, "• "+headers["subject"]+" — "+headers["from"]+
+						"\n  "+truncate(strOf(mm, "snippet"), 140))
+				}
+				body := strings.Join(lines, "\n")
+				if body == "" {
+					body = "No unread Gmail messages. Inbox clear."
+				}
+				writeJSON(w, 200, map[string]any{"ok": true, "title": "Gmail · unread",
+					"summary": "Here is your recent unread Gmail. I can draft a reply for your approval; nothing sends.",
+					"body":    body})
+				return
+			}
+		}
+		if token, _, err := validAccessToken(ctx, me.ID, oauthProviders["microsoft"]); err == nil {
+			out, status, err := providerGET(ctx,
+				"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=5&$filter=isRead%20eq%20false&$select=subject,from,receivedDateTime,bodyPreview", token)
+			if err == nil && status < 300 {
+				lines := []string{}
+				for _, item := range arrOf(mapOf(out)["value"]) {
+					mm := mapOf(item)
+					from := strOf(mapOf(mapOf(mm["from"])["emailAddress"]), "address")
+					lines = append(lines, "• "+strOf(mm, "subject")+" — "+from+
+						"\n  "+truncate(strOf(mm, "bodyPreview"), 140))
+				}
+				body := strings.Join(lines, "\n")
+				if body == "" {
+					body = "No unread Outlook messages. Inbox clear."
+				}
+				writeJSON(w, 200, map[string]any{"ok": true, "title": "Outlook · unread",
+					"summary": "Here is your recent unread Outlook mail. Drafts need your approval; nothing sends.",
+					"body":    body})
+				return
+			}
+		}
+		if providerReady(oauthProviders["google"]) || providerReady(oauthProviders["microsoft"]) {
+			connectionNotReady(w, r, "email", "google")
+		} else {
+			connectionNotReady(w, r, "email", "google")
+		}
+	case "calendar":
+		if token, _, err := validAccessToken(ctx, me.ID, oauthProviders["google"]); err == nil {
+			out, status, err := providerGET(ctx,
+				"https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=8&singleEvents=true&orderBy=startTime&timeMin="+
+					url.QueryEscape(time.Now().UTC().Format(time.RFC3339)), token)
+			if err == nil && status < 300 {
+				lines := []string{}
+				for _, item := range arrOf(mapOf(out)["items"]) {
+					mm := mapOf(item)
+					start := strOf(mapOf(mm["start"]), "dateTime")
+					if start == "" {
+						start = strOf(mapOf(mm["start"]), "date")
+					}
+					lines = append(lines, "• "+strOf(mm, "summary")+" — "+start)
+				}
+				body := strings.Join(lines, "\n")
+				if body == "" {
+					body = "Nothing upcoming on your Google Calendar."
+				}
+				writeJSON(w, 200, map[string]any{"ok": true, "title": "Google Calendar",
+					"summary": "Here is what is on your calendar:", "body": body})
+				return
+			}
+		}
+		if token, _, err := validAccessToken(ctx, me.ID, oauthProviders["microsoft"]); err == nil {
+			out, status, err := providerGET(ctx,
+				"https://graph.microsoft.com/v1.0/me/events?$top=8&$select=subject,start,end,location", token)
+			if err == nil && status < 300 {
+				lines := []string{}
+				for _, item := range arrOf(mapOf(out)["value"]) {
+					mm := mapOf(item)
+					lines = append(lines, "• "+strOf(mm, "subject")+" — "+
+						strOf(mapOf(mm["start"]), "dateTime"))
+				}
+				body := strings.Join(lines, "\n")
+				if body == "" {
+					body = "Nothing upcoming on your Outlook calendar."
+				}
+				writeJSON(w, 200, map[string]any{"ok": true, "title": "Outlook Calendar",
+					"summary": "Here is what is on your calendar:", "body": body})
+				return
+			}
+		}
+		connectionNotReady(w, r, "calendar", "google")
+	case "drive":
+		token, _, err := validAccessToken(ctx, me.ID, oauthProviders["google"])
+		if err != nil {
+			connectionNotReady(w, r, "Drive files", "google")
+			return
+		}
+		out, status, err := providerGET(ctx,
+			"https://www.googleapis.com/drive/v3/files?pageSize=10&orderBy=modifiedTime%20desc&fields=files(name,mimeType,modifiedTime,webViewLink)", token)
+		if err != nil || status >= 300 {
+			writeJSON(w, 200, map[string]any{"ok": false, "needsReconnect": true,
+				"message":  "Drive read failed. Your Google connection may need reconnecting.",
+				"nextStep": "Open Connections and tap Check now, or Reconnect Google."})
+			return
+		}
+		lines := []string{}
+		for _, item := range arrOf(mapOf(out)["files"]) {
+			mm := mapOf(item)
+			lines = append(lines, "• "+strOf(mm, "name")+" — modified "+strOf(mm, "modifiedTime"))
+		}
+		body := strings.Join(lines, "\n")
+		if body == "" {
+			body = "No Drive files found."
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "title": "Google Drive · recent",
+			"summary": "Your recent Drive files:", "body": body})
+	case "github":
+		token, _, err := validAccessToken(ctx, me.ID, oauthProviders["github"])
+		if err != nil {
+			connectionNotReady(w, r, "GitHub", "github")
+			return
+		}
+		lines := []string{}
+		if out, status, err := providerGET(ctx,
+			"https://api.github.com/user/repos?per_page=8&sort=updated", token); err == nil && status < 300 {
+			for _, item := range arrOf(out) {
+				mm := mapOf(item)
+				lines = append(lines, "• "+strOf(mm, "full_name")+" — updated "+strOf(mm, "updated_at"))
+			}
+		}
+		if out, status, err := providerGET(ctx,
+			"https://api.github.com/issues?filter=assigned&state=open&per_page=5", token); err == nil && status < 300 {
+			issues := arrOf(out)
+			if len(issues) > 0 {
+				lines = append(lines, "Assigned open issues:")
+				for _, item := range issues {
+					mm := mapOf(item)
+					lines = append(lines, "• "+strOf(mm, "title")+" — "+strOf(mm, "html_url"))
+				}
+			}
+		}
+		body := strings.Join(lines, "\n")
+		if body == "" {
+			writeJSON(w, 200, map[string]any{"ok": false, "needsReconnect": true,
+				"message":  "GitHub read failed. Your connection may need reconnecting.",
+				"nextStep": "Open Connections and tap Check now, or Reconnect GitHub."})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "title": "GitHub",
+			"summary": "Your GitHub repositories and assigned issues:", "body": body})
+	default:
+		fail(w, 400, "invalid_kind", "kind must be email, calendar, drive or github.")
+	}
+}
+
+func handleConnectionRoute(w http.ResponseWriter, r *http.Request, path string) {
+	rest := strings.Trim(strings.TrimPrefix(path, "/api/connections/"), "/")
+	if rest == "read" && r.Method == http.MethodGet {
+		handleConnectionRead(w, r)
+		return
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) != 2 {
+		fail(w, 404, "not_found", "Unknown connections endpoint.")
+		return
+	}
+	p, ok := oauthProviders[parts[0]]
+	if !ok {
+		fail(w, 404, "unknown_provider", "Unknown account provider.")
+		return
+	}
+	switch {
+	case parts[1] == "start" && (r.Method == http.MethodPost || r.Method == http.MethodGet):
+		handleConnectionStart(w, r, p)
+	case parts[1] == "callback" && r.Method == http.MethodGet:
+		handleConnectionCallback(w, r, p)
+	case parts[1] == "disconnect" && r.Method == http.MethodPost:
+		handleConnectionDisconnect(w, r, p)
+	case parts[1] == "check" && r.Method == http.MethodPost:
+		handleConnectionCheck(w, r, p)
+	default:
+		fail(w, 404, "not_found", "Unknown connections endpoint.")
+	}
 }
 
 // ---------- billing (Paystack-ready, honest until keys set) ----------
@@ -1372,7 +2433,8 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 			"dbDiag":        getDbDiag(),
 			"email":         os.Getenv("RESEND_API_KEY") != "" || os.Getenv("BREVO_API_KEY") != "",
 			"payments":      os.Getenv("PAYSTACK_SECRET_KEY") != "",
-			"browserWorker": browserWorkerConfigured(),
+			"browserWorker": browserWorkerConfigured(), "research": true,
+			"connectionsEncryption": connectionsKey() != nil,
 			"model":         env("GEMINI_MODEL", defaultModel),
 			"ttsModel":      env("GEMINI_TTS_MODEL", defaultTTS),
 		},
@@ -1455,6 +2517,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		handleFeedback(w, r)
 	case path == "/api/connections" && r.Method == http.MethodGet:
 		handleConnections(w, r)
+	case strings.HasPrefix(path, "/api/connections/"):
+		handleConnectionRoute(w, r, path)
 	case path == "/api/billing/checkout" && r.Method == http.MethodPost:
 		handleCheckout(w, r)
 	case path == "/api/billing/webhook" && r.Method == http.MethodPost:

@@ -31,7 +31,12 @@ const ICONS = {
   copy:"M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
   clock:"M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9m0-13v5l3 2",
   trash:"M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6M14 11v6",
-  smile:"M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"
+  smile:"M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01",
+  volume:"M4 10v4h4l5 4V6l-5 4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
+  refresh:"M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5",
+  bell:"M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0",
+  search:"M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M20 20l-3.8-3.8",
+  x:"M6 6l12 12M18 6L6 18"
 };
 const icon = (name, size=20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]||ICONS.home}"/></svg>`;
 
@@ -129,13 +134,14 @@ const LS_KEY = "scratch_public_v1";
 const blank = () => ({
   user:null, localMode:false, theme:"system", person:"woman", personName:"Scratch",
   emotion:"calm", chat:[], chatHistory:[], currentChatId:"", stories:[], documents:[], goals:[], money:[], budgets:{},
-  work:[], approvals:[], memory:[], people:[], feedback:[], settings:{voiceSpeed:1, hideMoney:false},
+  work:[], approvals:[], reminders:[], memory:[], people:[], feedback:[], settings:{voiceSpeed:1, hideMoney:false},
   browserTasks:[], followUps:[], usage:{chat:0, browser:0, documents:0, callMinutes:0}
 });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch {}
 if (!Array.isArray(S.chat)) S.chat = [];
 if (!Array.isArray(S.chatHistory)) S.chatHistory = [];
+if (!Array.isArray(S.reminders)) S.reminders = [];
 if (!S.currentChatId) S.currentChatId = uid();
 /* v12: after login / device mode / reopen there is NO home or landing.
    A known user goes straight to chat, even before /api/auth/me answers. */
@@ -155,7 +161,7 @@ async function syncData() {
   const payload = {profile:{person:S.person,personName:S.personName,theme:S.theme},
     chat:{current:S.chat.slice(-100), currentChatId:S.currentChatId, history:(S.chatHistory||[]).slice(0,30)},
     memory:S.memory, people:S.people, goals:S.goals, money:{entries:S.money,budgets:S.budgets},
-    documents:S.documents, work:{work:S.work,approvals:S.approvals}, stories:S.stories, settings:S.settings};
+    documents:S.documents, work:{work:S.work,approvals:S.approvals,reminders:(S.reminders||[]).slice(0,100)}, stories:S.stories, settings:S.settings};
   for (const [ns,data] of Object.entries(payload)) {
     await api(`/api/data?namespace=${ns}`, {method:"PUT", body:{data}}).catch(()=>{});
   }
@@ -190,7 +196,7 @@ async function pullData() {
       if(ns==="documents") S.documents=mergeArr(S.documents,d,m=>m.id||m.title);
       if(ns==="stories") S.stories=mergeArr(S.stories,d,m=>m.id||m.title);
       if(ns==="money"&&d){ S.money=mergeArr(S.money,d.entries||[],m=>m.id); S.budgets=Object.assign({},d.budgets||{},S.budgets); }
-      if(ns==="work"&&d){ S.work=mergeArr(S.work,d.work||[],m=>m.id||m.title); S.approvals=mergeArr(S.approvals,d.approvals||[],m=>m.id||m.title); }
+      if(ns==="work"&&d){ S.work=mergeArr(S.work,d.work||[],m=>m.id||m.title); S.approvals=mergeArr(S.approvals,d.approvals||[],m=>m.id||m.title); if(Array.isArray(d.reminders)) S.reminders=mergeArr(S.reminders||[],d.reminders,m=>m.id); }
       if(ns==="settings"&&d) S.settings=Object.assign({},d,S.settings);
     } catch {}
   }
@@ -245,6 +251,8 @@ function contextString() {
   if (S.people.length) bits.push("People:\n"+S.people.map(p=>`- ${p.name}: ${p.note||""}`).join("\n"));
   if (S.goals.length) bits.push("Goals:\n"+S.goals.map(g=>`- ${g.title} (${g.progress||0}%, due ${g.deadline||"no date"})`).join("\n"));
   if (S.work.length) bits.push("Work:\n"+S.work.slice(-15).map(w=>`- [${w.status}] ${w.title}`).join("\n"));
+  const upcoming=(S.reminders||[]).filter(r=>r.status==="active").slice(0,10);
+  if (upcoming.length) bits.push("Reminders:\n"+upcoming.map(r=>`- ${r.title} at ${new Date(r.dueAt).toLocaleString()}`).join("\n"));
   return bits.join("\n\n");
 }
 function greeting() {
@@ -322,6 +330,246 @@ function autoGrow(el) { if (!el) return; el.style.height="auto"; el.style.height
 function updateSendBtn() {
   const btn = $("#chat-send"), input = $("#chat-input"); if (!btn || !input) return;
   btn.disabled = chatBusy || (!input.value.trim() && !pendingAttachments.length);
+}
+
+/* ---------- v13: + actions, slash commands, reminders, read aloud ---------- */
+const COMMANDS = [
+  {cmd:"brief", icon:"brief", label:"Morning brief", desc:"Your day, priority first", run:"Make my morning brief"},
+  {cmd:"goal", icon:"goal", label:"Add a goal", desc:"Save a goal in chat", prefill:"Add a goal: "},
+  {cmd:"task", icon:"work", label:"Add a task", desc:"Add to your work queue", prefill:"Add task: "},
+  {cmd:"money", icon:"money", label:"Add money", desc:"Expense or income, you confirm", prefill:"I spent "},
+  {cmd:"document", icon:"doc", label:"Create document", desc:"CV, letter, proposal and more", prefill:"Create a document: "},
+  {cmd:"draft", icon:"check", label:"Draft for approval", desc:"Exact text, nothing sends alone", prefill:"Draft for approval: "},
+  {cmd:"remember", icon:"brain", label:"Remember", desc:"Teach Scratch a memory", prefill:"Remember: "},
+  {cmd:"remind", icon:"bell", label:"Remind me", desc:"Tomorrow at 7am, in 2 hours…", prefill:"Remind me tomorrow at 7am to "},
+  {cmd:"research", icon:"search", label:"Research the web", desc:"Live search with sources", prefill:"Search for "},
+  {cmd:"story", icon:"story", label:"Tell a story", desc:"Interactive, scene by scene", prefill:"Tell me a story about "},
+  {cmd:"browser", icon:"globe", label:"Browser task", desc:"Watch Scratch browse, you approve", prefill:"Browse: "},
+  {cmd:"call", icon:"call", label:"Voice call", desc:"Talk with your person", go:"call"},
+  {cmd:"help", icon:"bolt", label:"What can you do?", desc:"See everything in chat", run:"What can you do?"}
+];
+const PLUS_ACTIONS = [
+  ["doc","document","Create document","CV, letter, proposal…"],
+  ["goal","goal","Add goal","Save it right here"],
+  ["work","task","Add task","To your work queue"],
+  ["money","money","Add money","You confirm before saving"],
+  ["brief","brief","Morning brief","Priority first"],
+  ["check","draft","Draft for approval","Nothing sends alone"],
+  ["brain","remember","Remember","Teach Scratch"],
+  ["bell","remind","Remind me","At a time you choose"],
+  ["search","research","Research web","Live answers with sources"],
+  ["globe","browser","Browser task","You watch and approve"],
+  ["story","story","Story","Scene by scene"],
+  ["call","call","Voice call","Talk like a person"],
+  ["clip","upload","Upload file","Photo or document"]
+];
+function prefillComposer(text) {
+  closeModal();
+  if (view!=="chat") { view="chat"; viewStack=[]; render(); }
+  const input=$("#chat-input"); if(!input) return;
+  input.value=text; autoGrow(input); updateSendBtn(); hideSlashMenu();
+  input.focus();
+  try { input.setSelectionRange(text.length,text.length); } catch {}
+}
+function runCommand(c) {
+  hideSlashMenu();
+  if (!c) return;
+  if (c.go) { go(c.go); return; }
+  if (c.prefill) { prefillComposer(c.prefill); return; }
+  if (c.run) { const input=$("#chat-input"); if(input){input.value="";autoGrow(input);updateSendBtn();} sendChat(c.run); }
+}
+function openPlusSheet() {
+  modal(`<div class="sheet-head"><h3>Do it in chat</h3>
+    <button class="icon-btn" id="plus-close" aria-label="Close">${icon("x",19)}</button></div>
+    <div class="plus-grid">${PLUS_ACTIONS.map(([ic,key,label,desc])=>`
+      <button class="plus-item" data-plus="${key}"><span class="ic">${icon(ic,21)}</span>
+      <span><b>${label}</b><span>${desc}</span></span></button>`).join("")}</div>`);
+  $("#plus-close").onclick=closeModal;
+  $$("[data-plus]").forEach(b=>b.onclick=()=>{
+    const key=b.dataset.plus;
+    if (key==="upload") { closeModal(); $("#file-picker").click(); return; }
+    const c=COMMANDS.find(x=>x.cmd===key);
+    if (c) runCommand(c);
+  });
+  const back=$(".modal-back");
+  if (back) back.onclick=e=>{ if(e.target===back) closeModal(); };
+}
+let slashActive=0, slashItems=[];
+function hideSlashMenu(){ const m=$("#slash-menu"); if(m){m.hidden=true;m.innerHTML="";} slashItems=[]; }
+function showSlashMenu(query) {
+  const menu=$("#slash-menu"); if(!menu) return;
+  const q=(query||"").toLowerCase();
+  slashItems=COMMANDS.filter(c=>c.cmd.startsWith(q)||c.label.toLowerCase().includes(q));
+  if (!slashItems.length) { hideSlashMenu(); return; }
+  slashActive=Math.min(slashActive, slashItems.length-1);
+  menu.innerHTML=slashItems.map((c,i)=>`<button type="button" class="slash-item ${i===slashActive?"active":""}" data-slash="${c.cmd}">
+    <span class="ic">${icon(c.icon,18)}</span><span><b>/${c.cmd}</b><span>${c.desc}</span></span></button>`).join("");
+  menu.hidden=false;
+  $$("#slash-menu [data-slash]").forEach(b=>{
+    b.onmousedown=e=>e.preventDefault();
+    b.onclick=()=>runCommand(COMMANDS.find(c=>c.cmd===b.dataset.slash));
+  });
+}
+function slashMenuOpen(){ const m=$("#slash-menu"); return !!(m && !m.hidden && slashItems.length); }
+
+/* reminders: local timezone, persisted + synced in work namespace.
+   Honest limit: no push server yet, so due reminders surface when
+   Scratch is open or reopened (plus a device notification if the
+   owner allowed it and the browser is running). */
+function fmtWhen(iso) {
+  const d=new Date(iso); if (isNaN(d)) return String(iso||"");
+  return d.toLocaleString(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric",hour:"numeric",minute:"2-digit"});
+}
+function parseClock(str) {
+  if (!str) return null;
+  const m=String(str).toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);
+  if (!m) return null;
+  let h=+m[1]; const min=m[2]?+m[2]:0;
+  if (m[3]==="pm" && h<12) h+=12;
+  if (m[3]==="am" && h===12) h=0;
+  if (h>23||min>59) return null;
+  return {h,min};
+}
+function parseReminder(text, now=new Date()) {
+  const t=String(text||"").trim();
+  const m=t.match(/^remind me\s+(.+?)\s+to\s+(.+)$/i);
+  if (!m) return null;
+  const when=m[1].trim().toLowerCase().replace(/[.,]+$/,"");
+  const title=m[2].trim().replace(/[.!]+$/,"").trim();
+  if (!title) return null;
+  const due=new Date(now);
+  let rel;
+  if ((rel=when.match(/^in\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)$/))) {
+    const n=parseFloat(rel[1]), unit=rel[2];
+    const ms=n*(unit.startsWith("min")?60000:unit.startsWith("hour")||unit.startsWith("hr")?3600000:unit.startsWith("day")?86400000:604800000);
+    return {title, dueAt:new Date(now.getTime()+ms)};
+  }
+  const timeMatch=when.match(/(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/) || when.match(/\bat\s+(\d{1,2}:\d{2})\b/);
+  const clock=timeMatch?parseClock(timeMatch[1]):null;
+  const setClock=(d,defH=9,defMin=0)=>{ const c=clock||{h:defH,min:defMin}; d.setHours(c.h,c.min,0,0); return d; };
+  if (/^tomorrow\b/.test(when)) { due.setDate(due.getDate()+1); return {title,dueAt:setClock(due)}; }
+  if (/^tonight\b/.test(when)) return {title,dueAt:setClock(due,20,0)};
+  if (/^today\b/.test(when)) return {title,dueAt:setClock(due)};
+  const days={sunday:0,monday:1,tuesday:2,wednesday:3,thursday:4,friday:5,saturday:6};
+  const dm=when.match(/^(?:on\s+)?(next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
+  if (dm) {
+    let add=(days[dm[2]]-now.getDay()+7)%7;
+    setClock(due);
+    if (add===0 && due<=now) add=7;
+    if (dm[1]) add+=7;
+    due.setDate(due.getDate()+add);
+    return {title,dueAt:due};
+  }
+  if (/^(at\s+)?\d{1,2}(:\d{2})?\s*(am|pm)?$/.test(when) && clock) {
+    setClock(due);
+    if (due<=now) due.setDate(due.getDate()+1);
+    return {title,dueAt:due};
+  }
+  const months={january:0,february:1,march:2,april:3,may:4,june:5,july:6,august:7,september:8,october:9,november:10,december:11,jan:0,feb:1,mar:2,apr:3,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11};
+  const datem=when.match(/^(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\b/) || when.match(/^(?:on\s+)?([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  if (datem) {
+    const a=datem[1], b=datem[2];
+    const day=/^\d+$/.test(a)?+a:+b, mon=months[/^\d+$/.test(a)?b:a];
+    if (mon!==undefined && day>=1 && day<=31) {
+      due.setMonth(mon,day); setClock(due);
+      if (due<=now) due.setFullYear(due.getFullYear()+1);
+      return {title,dueAt:due};
+    }
+  }
+  return null;
+}
+function activeReminders(){ return (S.reminders||[]).filter(r=>r.status==="active"||r.status==="due")
+  .sort((a,b)=>new Date(a.dueAt)-new Date(b.dueAt)); }
+function reminderActions(r, i) {
+  const acts=[{label:"Show reminders",prompt:"Show my reminders"}];
+  if (typeof Notification!=="undefined" && Notification.permission==="default")
+    acts.push({label:"Allow notifications",reminderNotify:true});
+  acts.push({label:"Cancel reminder",reminderCancel:r.id});
+  return acts;
+}
+let reminderTimer=null;
+function checkDueReminders() {
+  if (!(S.user||S.localMode)) return;
+  const now=Date.now(); let changed=false;
+  for (const r of (S.reminders||[])) {
+    if (r.status==="active" && new Date(r.dueAt).getTime()<=now && !r.notifiedAt) {
+      r.status="due"; r.notifiedAt=new Date().toISOString(); changed=true;
+      pushAssistant("Reminder: "+r.title, {icon:"bell",title:"Reminder due",
+        body:r.title+"\n"+fmtWhen(r.dueAt),
+        actions:[{label:"Done",reminderDone:r.id,primary:true},
+                 {label:"Snooze 1 hour",reminderSnooze:r.id},
+                 {label:"Show reminders",prompt:"Show my reminders"}]});
+      toast("Reminder due: "+r.title);
+      try {
+        if (typeof Notification!=="undefined" && Notification.permission==="granted")
+          new Notification("Scratch reminder",{body:r.title});
+      } catch {}
+    }
+  }
+  if (changed) { save(); if (view==="chat") render(); }
+}
+async function enableReminderNotifications() {
+  if (typeof Notification==="undefined") { toast("Notifications are not supported in this browser"); return; }
+  try {
+    const p=await Notification.requestPermission();
+    toast(p==="granted"
+      ? "Notifications allowed. Scratch will alert you here when it is open or reopened."
+      : "Notifications not allowed. Reminders will still appear in chat when Scratch opens.");
+  } catch { toast("Could not ask for notifications here"); }
+}
+/* match goals/tasks by title words for progress updates */
+function matchByWords(items, query) {
+  const stop=new Set(["my","the","a","an","to","for","of","goal","task","please","update","mark","done","finished","complete","progress"]);
+  const words=String(query||"").toLowerCase().replace(/[^a-z0-9\s]/g," ").split(/\s+/)
+    .filter(w=>w && !stop.has(w));
+  if (!words.length) return {item:null,candidates:[]};
+  const scored=(items||[]).map(item=>{
+    const title=String(item.title||"").toLowerCase();
+    let score=0;
+    if (title.includes(words.join(" "))) score+=10;
+    for (const w of words) if (title.includes(w)) score+=2;
+    return {item,score};
+  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+  if (!scored.length) return {item:null,candidates:[]};
+  if (scored.length>1 && scored[0].score===scored[1].score)
+    return {item:null,candidates:scored.slice(0,4).map(x=>x.item)};
+  return {item:scored[0].item,candidates:scored.slice(0,4).map(x=>x.item)};
+}
+/* read aloud: neural TTS first, device voice fallback, tap again stops */
+let readAloud={index:-1,audio:null,token:0};
+function stopReadAloud() {
+  readAloud.token++;
+  try { readAloud.audio?.pause(); } catch {}
+  readAloud.audio=null; readAloud.index=-1;
+  try { speechSynthesis?.cancel(); } catch {}
+  $$("[data-msg-read]").forEach(b=>b.classList.remove("reading"));
+}
+function cleanForSpeech(text) {
+  return String(text||"")
+    .replace(/```[\s\S]*?```/g," code block. ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g,"$1")
+    .replace(/[#>*_`|]/g," ")
+    .replace(/\s+/g," ").trim().slice(0,1800);
+}
+async function toggleReadAloud(i, btn) {
+  if (readAloud.index===i) { stopReadAloud(); return; }
+  const m=S.chat[i]; if(!m||!m.content) return;
+  stopReadAloud();
+  const token=readAloud.token; readAloud.index=i;
+  btn?.classList.add("reading");
+  const text=cleanForSpeech(m.content);
+  try {
+    const data=await api("/api/tts",{method:"POST",body:{text,voice:S.person}});
+    if (readAloud.token!==token) return;
+    if (!data.audioBase64) throw new Error("no audio");
+    const audio=new Audio(`data:${data.mimeType};base64,${data.audioBase64}`);
+    readAloud.audio=audio;
+    await new Promise(res=>{ audio.onended=res; audio.onerror=res; audio.play().catch(res); });
+  } catch {
+    if (readAloud.token!==token) return;
+    await deviceSpeak(text);
+  }
+  if (readAloud.token===token) { readAloud.index=-1; readAloud.audio=null; btn?.classList.remove("reading"); }
 }
 
 /* ---------- PWA install ---------- */
@@ -488,7 +736,7 @@ const MENU = [
   ["Work", [["work","work","Work","Tasks and next steps"],["check","approvals","Approvals","Drafts waiting for you"],["brief","brief","Morning brief","Your day in one place"],["globe","browser","Cloud Browser","Watch Scratch browse"]]],
   ["Life", [["goal","goals","Goals","Milestones and progress"],["money","money","Money","Income, expenses, budgets"],["people","people","People","Who matters"],["brain","memory","Memory","What Scratch remembers"]]],
   ["Create", [["doc","documents","Documents","Create, edit, export"]]],
-  ["Accounts", [["link","connections","Connections","Gmail, social, work accounts"]]],
+  ["Accounts", [["link","connections","Connections","Google, GitHub, Microsoft, Slack, Meta"]]],
   ["Settings", [["user","profile","Profile","Your account"],["user","settings","Person & voice","Change your Scratch"],["shield","privacy","Privacy","Export, delete, permissions"],["card","billing","Billing","Free and Pro $9"],["sun","theme-page","Theme","Light, dark or system"]]]
 ];
 const TITLES = {home:"Chat",menu:"Menu",chat:"Chat",history:"Chats",call:"Voice call",story:"Story",work:"Work",approvals:"Approvals",brief:"Morning brief",browser:"Cloud Browser",goals:"Goals",money:"Money",people:"People",memory:"Memory",documents:"Documents",connections:"Connections",settings:"Person & voice",privacy:"Privacy",billing:"Billing","theme-page":"Theme",profile:"Profile"};
@@ -575,14 +823,38 @@ function mdLite(text) {
   let html="", para=[], list=null, code=null;
   const flushPara=()=>{ if(para.length){ html+="<p>"+para.map(mdInline).join("<br>")+"</p>"; para=[]; } };
   const flushList=()=>{ if(list){ html+="</"+list+">"; list=null; } };
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/,"");
+  const cells=row=>{
+    let r=row.trim();
+    if (r.startsWith("|")) r=r.slice(1);
+    if (r.endsWith("|")) r=r.slice(0,-1);
+    return r.split("|").map(c=>c.trim());
+  };
+  const isSep=row=>/^\s*\|?[\s:|-]+\|?\s*$/.test(row) && row.includes("-") && row.includes("|");
+  for (let idx=0; idx<lines.length; idx++) {
+    const raw=lines[idx], line=raw.replace(/\s+$/,"");
     if (/^```/.test(line.trim())) {
       if (code===null){ flushPara(); flushList(); code=[]; }
       else { html+="<pre><code>"+code.join("\n")+"</code></pre>"; code=null; }
       continue;
     }
     if (code!==null){ code.push(raw); continue; }
+    /* table: header row + separator row + body rows (already escaped) */
+    if (line.includes("|") && idx+1<lines.length && isSep(lines[idx+1])) {
+      flushPara(); flushList();
+      const head=cells(line), seps=cells(lines[idx+1]);
+      const align=seps.map(c=>/^:-+:$/.test(c)?"center":/^-+:$/.test(c)?"right":"left");
+      idx+=2;
+      let rows="";
+      while (idx<lines.length && lines[idx].includes("|") && lines[idx].trim()) {
+        const cs=cells(lines[idx]);
+        rows+="<tr>"+head.map((_,ci)=>`<td style="text-align:${align[ci]||"left"}">${mdInline(cs[ci]||"")}</td>`).join("")+"</tr>";
+        idx++;
+      }
+      idx--;
+      html+=`<div class="md-table-wrap"><table class="md-table"><thead><tr>${head.map((h,ci)=>`<th style="text-align:${align[ci]||"left"}">${mdInline(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushPara(); flushList(); html+='<hr class="md-hr">'; continue; }
     const h = line.match(/^(#{1,4})\s+(.+)/);
     if (h){ flushPara(); flushList(); const lvl=h[1].length<=2?3:4;
       html+=`<h${lvl} class="md-h">${mdInline(h[2])}</h${lvl}>`; continue; }
@@ -615,6 +887,10 @@ function cardHTML(m, i) {
     else if (a.reject) attrs = `data-reject="${S.approvals.findIndex(x=>x.id===a.reject)}"`;
     else if (a.moneyConfirm) attrs = `data-money-confirm="${i}"`;
     else if (a.moneyCancel) attrs = `data-money-cancel="${i}"`;
+    else if (a.reminderCancel) attrs = `data-reminder-cancel="${esc(a.reminderCancel)}|${i}"`;
+    else if (a.reminderDone) attrs = `data-reminder-done="${esc(a.reminderDone)}|${i}"`;
+    else if (a.reminderSnooze) attrs = `data-reminder-snooze="${esc(a.reminderSnooze)}|${i}"`;
+    else if (a.reminderNotify) attrs = `data-reminder-notify="1"`;
     else if (a.prompt) attrs = `data-prompt="${esc(a.prompt)}"`;
     return `<button class="btn small ${a.primary?"primary":""}" ${attrs}>${esc(a.label)}</button>`;
   };
@@ -622,12 +898,14 @@ function cardHTML(m, i) {
     ${c.body?`<p class="muted small" style="margin:6px 0 0;white-space:pre-wrap">${esc(c.body)}</p>`:""}
     ${(c.actions||[]).length?`<div class="row" style="margin-top:12px">${c.actions.map(btn).join("")}</div>`:""}</div>`;
 }
-const SUGGESTIONS = ["Make my morning brief","Create a CV for me","Add a goal: land a paid remote role",
-  "I spent 20 cedis on transport","Tell me a story","What can you do?",
-  "Draft a message for approval","Open example.com"];
+const SUGGESTIONS = ["Make my morning brief","Add a goal: land a paid remote role",
+  "Remind me tomorrow at 7am to plan my day","Search for latest Ghana tech news",
+  "Create a CV for me","Tell me a story","I spent 20 cedis on transport","What can you do?"];
 function chatView() {
   const empty = !S.chat.length;
   const msgs = S.chat;
+  let lastAssistant=-1;
+  msgs.forEach((m,i)=>{ if(m.role!=="user") lastAssistant=i; });
   return shell(`
   ${empty?`<div class="chat-empty">
       <div class="aura">${personSVG(S.person,S.emotion)}</div>
@@ -636,15 +914,16 @@ function chatView() {
       <div class="suggest">${SUGGESTIONS.slice(0,6).map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
     </div>`:""}
   <div class="chat-list ${empty?"chat-list-empty":""}" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions"><button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions">${m.role!=="user"?`<button class="react-btn" data-msg-read="${i}" aria-label="Read aloud" title="Read aloud">${icon("volume",16)}</button>`:""}${i===lastAssistant && i===msgs.length-1?`<button class="react-btn" data-msg-regen="${i}" aria-label="Regenerate reply" title="Regenerate">${icon("refresh",15)}</button>`:""}<button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
   ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="typing"><i></i><i></i><i></i></span></div>`:""}
   </div>
   <div class="composer-dock">
     ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}
+    <div id="slash-menu" class="slash-menu" hidden></div>
     <div id="attach-preview" class="row">${pendingAttachments.map((a,i)=>`<span class="chip">${esc(a.name)} <button data-att-remove="${i}" aria-label="Remove">×</button></span>`).join("")}</div>
     <form class="composer" id="chat-form">
-      <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
-      <textarea id="chat-input" rows="1" placeholder="Message Scratch…" aria-label="Message Scratch"></textarea>
+      <button class="icon-btn plus-btn" type="button" data-act="plus-sheet" aria-label="Actions" title="Actions">${icon("plus",22)}</button>
+      <textarea id="chat-input" rows="1" placeholder="Message Scratch…  / for commands" aria-label="Message Scratch"></textarea>
       <button class="icon-btn" type="button" id="dictate-btn" data-act="dictate" aria-label="Voice typing" title="Voice typing">${icon("mic")}</button>
       <button class="btn primary" type="submit" id="chat-send" aria-label="Send" disabled>${icon("send",18)}</button>
     </form>
@@ -662,7 +941,111 @@ async function geminiReply(prompt, mode="chat") {
     messages:[...S.chat.slice(-16).map(m=>({role:m.role, content:m.content})),
       {role:"user", content:prompt}]}});
   if (data.emotion) S.emotion = data.emotion;
-  return data.reply || "";
+  return (data.reply || "") + formatSources(data);
+}
+
+/* ---------- v13 research + connected accounts in chat ---------- */
+function isResearchText(t) {
+  return /^(search for|search the web|research|latest news|news on|find the latest|what is the latest|what's the latest|look up)\b/i.test(String(t||"").trim());
+}
+function formatSources(data) {
+  const src=(data&&data.sources)||[];
+  if (!src.length) return "";
+  const seen=new Set(), lines=[];
+  for (const x of src) {
+    if (!x||!x.url||seen.has(x.url)) continue;
+    seen.add(x.url);
+    lines.push("- ["+String(x.title||x.url).replace(/[\[\]]/g,"")+"]("+x.url+")");
+    if (lines.length>=8) break;
+  }
+  return lines.length?"\n\n**Sources**\n"+lines.join("\n"):"";
+}
+async function accountIntent(kind) {
+  const done=(reply,card)=>{ pushAssistant(reply,card); return {reply}; };
+  if (!S.user || S.localMode) {
+    return done("Account connections need a Scratch account, because tokens are stored encrypted on the server — never on this device alone. Log in or create your account, then I bring you back to Connections.",
+      {icon:"link",title:"Log in to connect accounts",
+       body:"Google, GitHub, Microsoft, Slack and Meta connect with their own sign-in. I never ask for passwords in chat.",
+       actions:[{label:"Log in",go:"login",primary:true},{label:"Create account",go:"register"}]});
+  }
+  if (kind==="connect") {
+    let body="Google (Gmail, Calendar, Drive), GitHub, Microsoft (Outlook), Slack and Meta connect here. LinkedIn, WhatsApp, X and YouTube use Cloud Browser and need the browser worker host.";
+    try {
+      const data=await api("/api/connections",{allowError:true});
+      if (data.ok && Array.isArray(data.providers)) {
+        body=data.providers.map(p=>"• "+p.label+": "+
+          (p.connected?("connected as "+(p.identity||"your account"))
+           :p.setupRequired?"founder setup needed (provider keys)"
+           :"not connected")).join("\n");
+      }
+    } catch {}
+    return done("Your accounts, real state:",{icon:"link",title:"Connections",body,
+      actions:[{label:"Open Connections",go:"connections",primary:true},
+               {label:"Check my email",prompt:"Check my email"},
+               {label:"My calendar",prompt:"What is on my calendar"}]});
+  }
+  const labels={email:"email",calendar:"calendar",drive:"Drive files",github:"GitHub"};
+  try {
+    const data=await api("/api/connections/read?kind="+encodeURIComponent(kind),{allowError:true});
+    if (data.ok) {
+      return done(data.summary||("Here is your "+labels[kind]+":"),
+        {icon:kind==="github"?"work":kind==="calendar"?"brief":kind==="drive"?"doc":"link",
+         title:data.title||labels[kind], body:data.body||"",
+         actions:[{label:"Open Connections",go:"connections"},
+                  ...(kind==="email"?[{label:"Draft a reply for approval",prompt:"Draft for approval: a polite reply to my latest email"}]:[])]});
+    }
+    return done(data.message||("I cannot read your "+labels[kind]+" yet."),
+      {icon:"link",title:"Connect first",
+       body:data.nextStep||"Open Connections and connect the account. Read-only first; drafts need your approval, nothing sends in this version.",
+       actions:[{label:"Open Connections",go:"connections",primary:true}]});
+  } catch (e) {
+    return done("I could not reach the connections service. "+(e.message||""),
+      {icon:"link",title:"Connections",body:"Try again, or open Connections to see the state.",
+       actions:[{label:"Open Connections",go:"connections",primary:true}]});
+  }
+}
+async function revealReply(msg, reply) {
+  render();
+  const node=document.querySelector(`[data-msg="${S.chat.indexOf(msg)}"] .msg-text`);
+  if (!node) return;
+  const words=reply.split(/(?<=\s)/);
+  const step=Math.max(3,Math.ceil(words.length/55)); let i=0, shown="";
+  node.textContent="";
+  await new Promise(res=>{ const timer=setInterval(()=>{
+    shown+=words.slice(i,i+step).join(""); i+=step;
+    node.textContent=shown;
+    node.closest(".msg")?.scrollIntoView({block:"end"});
+    if (i>=words.length){ clearInterval(timer); res(); }
+  },24); });
+  node.innerHTML=mdLite(reply);
+  node.closest(".msg")?.scrollIntoView({block:"end"});
+}
+async function regenerateLast() {
+  if (chatBusy) { toast("Wait for Scratch to finish this reply first"); return; }
+  let ai=-1; S.chat.forEach((m,i)=>{ if(m.role!=="user") ai=i; });
+  if (ai<0 || ai!==S.chat.length-1) return;
+  let ui=-1; for (let i=ai-1;i>=0;i--) if (S.chat[i].role==="user"){ ui=i; break; }
+  if (ui<0) return;
+  const old=S.chat[ai], userText=S.chat[ui].content||"";
+  S.chat.splice(ai,1);
+  chatBusy=true; save(false); render();
+  try {
+    const data=await api("/api/chat",{method:"POST",body:{
+      mode:isResearchText(userText)?"research":"chat", context:contextString(),
+      messages:S.chat.slice(-20).map(m=>({role:m.role,content:m.content,
+        attachments:(m.attachments||[]).map(a=>({name:a.name,mimeType:a.mimeType,dataUrl:a.dataUrl,text:a.text}))}))}});
+    const reply=(data.reply||"")+formatSources(data);
+    if (!reply.trim()) throw new Error("Scratch got an empty reply. Your old reply is restored.");
+    if (data.emotion) S.emotion=data.emotion;
+    chatBusy=false;
+    const msg=pushAssistant(reply);
+    if (view==="chat") await revealReply(msg,reply); else render();
+    save(); updateSendBtn();
+  } catch (e) {
+    S.chat.splice(ai,0,old);
+    chatBusy=false; save(false); render();
+    toast(e.message||"Regenerate failed. Your old reply is restored.");
+  }
 }
 /* Work happens in chat: intents execute real local features and answer with
    result cards + tappable actions. Returns {reply} when handled, else null
@@ -671,12 +1054,111 @@ async function handleIntent(text) {
   const t = text.trim(), low = t.toLowerCase();
   const done = (reply, card) => { pushAssistant(reply, card); return {reply}; };
 
-  if (/^(what can you do|help|your features|show features)\b/.test(low)) {
-    return done("I work right here in chat, like a real second self. Ask me, for example:", {icon:"bolt", title:"Things I can do in chat",
-      body:"• Create documents (CV, letter, proposal…)\n• Add goals, tasks and money entries\n• Morning brief and today plan\n• Stories, memory and people\n• Drafts for your approval\n• Browser tasks (watch me work)\n• Voice typing — tap the mic · voice call from the top",
-      actions:[{label:"Morning brief",prompt:"Make my morning brief",primary:true},{label:"Create a document",prompt:"Create a CV for me"},{label:"Menu",go:"menu"}]});
+  /* slash commands typed with arguments: /goal land a job, /remind ... */
+  const slash = t.match(/^\/([a-z]+)\s*(.*)$/i);
+  if (slash && COMMANDS.some(c=>c.cmd===slash[1].toLowerCase())) {
+    const cmd=slash[1].toLowerCase(), arg=(slash[2]||"").trim();
+    const equiv={brief:"Make my morning brief",help:"What can you do?",
+      goal:"Add a goal: "+arg, task:"Add task: "+arg, money:arg?("I spent "+arg):"",
+      document:"Create a document: "+arg, draft:"Draft for approval: "+arg,
+      remember:"Remember: "+arg, remind:arg?("Remind me "+arg):"",
+      research:"Search for "+arg, story:"Tell me a story about "+arg,
+      browser:"Browse: "+arg, call:"Voice call"}[cmd];
+    if (equiv && equiv.trim() && !/:\s*$/.test(equiv)) return handleIntent(equiv);
+    return done("Type a little more after /"+cmd+" and I will do it in chat.", null);
+  }
+  /* live web research goes to the research mode in sendChat */
+  if (isResearchText(t)) return null;
+
+  /* reminders */
+  if (/\b(show|my|list) reminders?\b|what reminders/.test(low)) {
+    const list=activeReminders();
+    return done(list.length?"Your reminders:":"No reminders yet. Say: Remind me tomorrow at 7am to plan my day.",
+      {icon:"bell",title:list.length+" reminder(s)",
+       body:list.map(r=>"• "+r.title+" — "+fmtWhen(r.dueAt)+(r.status==="due"?" (due)":"")).join("\n"),
+       actions:[...list.slice(0,3).map(r=>({label:"Cancel: "+r.title.slice(0,28),reminderCancel:r.id})),
+                ...(typeof Notification!=="undefined"&&Notification.permission==="default"?[{label:"Allow notifications",reminderNotify:true}]:[])]});
   }
   let m;
+  if ((m=t.match(/^cancel reminder[:\s]+(.+)/i))) {
+    const {item,candidates}=matchByWords(activeReminders(), m[1]);
+    if (!item) return done(candidates.length?"Which reminder should I cancel?":"I could not find that reminder. Here is what you have:",
+      {icon:"bell",title:"Cancel a reminder",
+       body:(candidates.length?candidates:activeReminders()).map(r=>"• "+r.title+" — "+fmtWhen(r.dueAt)).join("\n")||"No active reminders.",
+       actions:(candidates.length?candidates:activeReminders()).slice(0,4).map(r=>({label:"Cancel: "+r.title.slice(0,28),reminderCancel:r.id}))});
+    item.status="cancelled";
+    return done("Reminder cancelled.",{icon:"bell",title:item.title,body:fmtWhen(item.dueAt),
+      actions:[{label:"Show reminders",prompt:"Show my reminders"}]});
+  }
+  const parsedReminder=parseReminder(t);
+  if (parsedReminder) {
+    const r={id:uid(),title:parsedReminder.title,dueAt:parsedReminder.dueAt.toISOString(),
+             status:"active",createdAt:new Date().toISOString(),notifiedAt:""};
+    S.reminders=[r,...(S.reminders||[])].slice(0,100);
+    return done("Reminder set. I will surface it here when Scratch is open or reopened — no push server yet, so I cannot promise an alert while the app is fully closed.",
+      {icon:"bell",title:"Reminder · "+fmtWhen(r.dueAt),body:r.title,actions:reminderActions(r)});
+  }
+  if (/^remind me\b/i.test(t) && !/^remind me to\b/i.test(t)) {
+    return done("I need a time I understand. Try: Remind me tomorrow at 7am to plan my day — or Remind me in 2 hours to drink water — or Remind me on Friday to call home.", null);
+  }
+
+  /* progress: goal percent + task done */
+  if ((m=t.match(/^(?:update|set)\s+(?:my\s+)?goal\s+(.+?)\s+(?:to|at)\s+(\d{1,3})\s*%?\.?$/i)) ||
+      (m=t.match(/^(?:my\s+)?goal\s+(.+?)\s+is\s+(\d{1,3})\s*%\s*(?:done|complete)?\.?$/i)) ||
+      (m=t.match(/^mark\s+(?:my\s+)?goal\s+(.+?)\s+(\d{1,3})\s*%\.?$/i))) {
+    const pct=Math.max(0,Math.min(100,+m[2]));
+    const {item,candidates}=matchByWords(S.goals,m[1]);
+    if (!item) return done(candidates.length?"Which goal do you mean?":"I could not find that goal. Your goals:",
+      {icon:"goal",title:"Update goal progress",
+       body:(candidates.length?candidates:S.goals).map(g=>"• "+g.title+" — "+(g.progress||0)+"%").join("\n")||"No goals yet. Say: Add a goal: …",
+       actions:(candidates.length?candidates:S.goals).slice(0,4).map(g=>({label:g.title.slice(0,34)+" → "+pct+"%",prompt:"Update my goal "+g.title+" to "+pct+"%"}))});
+    item.progress=pct;
+    return done(pct>=100?"Goal complete. Well done — we built it step by step.":"Progress saved. Keep going, small improvement makes big difference.",
+      {icon:"goal",title:item.title,body:pct+"% recorded progress",
+       actions:[{label:"Show goals",prompt:"Show my goals",primary:true},{label:"Open Goals",go:"goals"}]});
+  }
+  if ((m=t.match(/^(?:mark|complete|finish)\s+(?:my\s+)?task\s+(.+?)(?:\s+done)?\.?$/i)) ||
+      (m=t.match(/^i (?:finished|completed|did)\s+(.+?)\.?$/i)) ||
+      (m=t.match(/^(.+?)\s+is done\.?$/i))) {
+    const query=m[1].replace(/\s+done$/i,"").trim();
+    const open=S.work.filter(w=>w.status!=="done");
+    const {item,candidates}=matchByWords(open,query);
+    if (item) {
+      item.status="done";
+      return done("Task done. One less thing on your plate.",
+        {icon:"check",title:item.title,body:"Status: Done",
+         actions:[{label:"Show my tasks",prompt:"Show my tasks",primary:true},{label:"Open Work",go:"work"}]});
+    }
+    const goalMatch=matchByWords(S.goals,query);
+    if (goalMatch.item && /^i (finished|completed)/i.test(t)) {
+      goalMatch.item.progress=100;
+      return done("Goal complete. Well done.",
+        {icon:"goal",title:goalMatch.item.title,body:"100% recorded progress",
+         actions:[{label:"Show goals",prompt:"Show my goals",primary:true}]});
+    }
+    return done(candidates.length?"Which task do you mean?":"I could not find that open task. Your open tasks:",
+      {icon:"work",title:"Mark a task done",
+       body:(candidates.length?candidates:open).slice(0,8).map(w=>"• "+w.title).join("\n")||"Work queue is clear.",
+       actions:(candidates.length?candidates:open).slice(0,4).map(w=>({label:"Done: "+w.title.slice(0,30),prompt:"Mark task "+w.title+" done"}))});
+  }
+
+  /* connected accounts: real read-only checks, drafts only */
+  if (/\b(check|read|show|open) (my )?(email|emails|inbox|mail)\b|unread (email|mail)/.test(low))
+    return accountIntent("email");
+  if (/\b(what is on|show|check) (my )?calendar\b|my (schedule|events) (today|tomorrow)?\b|calendar today/.test(low))
+    return accountIntent("calendar");
+  if (/\b(show|list|check) (my )?(drive|google drive) files?\b|my drive\b/.test(low))
+    return accountIntent("drive");
+  if (/\b(show|list|check) (my )?github\b|my (repos|repositories|github issues)\b/.test(low))
+    return accountIntent("github");
+  if (/\b(connect|connections|connected accounts|link) (my )?(accounts?|gmail|google|github|outlook|slack|facebook|instagram)\b|^connect\b/.test(low))
+    return accountIntent("connect");
+
+  if (/^(what can you do|help|your features|show features)\b/.test(low)) {
+    return done("I work right here in chat, like a real second self. Ask me, for example:", {icon:"bolt", title:"Things I can do in chat",
+      body:"• Create documents (CV, letter, proposal…)\n• Goals, tasks, money and reminders\n• Morning brief and today plan\n• Live web research with sources\n• Connected accounts: email, calendar, Drive, GitHub\n• Stories, memory and people\n• Drafts for your approval\n• Tap + for actions, type / for commands\n• Voice typing — tap the mic · voice call from the top",
+      actions:[{label:"Morning brief",prompt:"Make my morning brief",primary:true},{label:"Create a document",prompt:"Create a CV for me"},{label:"Menu",go:"menu"}]});
+  }
   if ((m = t.match(/i (spent|paid|received|earned|got)\s+(?:gh₵|ghs|cedis?)?\s*(\d+(?:\.\d+)?)\s*(?:cedis|ghs|gh₵)?\s*(?:on|for|from)?\s*(.*)/i))) {
     const type = /spent|paid/i.test(m[1]) ? "expense" : "income";
     const note = (m[3]||"").replace(/[.!]+$/,"").trim() || type;
@@ -781,11 +1263,7 @@ async function handleIntent(text) {
       body:waiting.map(a=>"• "+a.title).join("\n"),
       actions:[{label:"Open Approvals",go:"approvals",primary:true}]});
   }
-  if (/\b(connect|connections|gmail|my accounts|check my (mail|email|inbox))\b/.test(low)) {
-    return done("Connected accounts live in Menu → Connections. Honest state: OAuth provider keys are not live yet, so I cannot read Gmail or social accounts until they are connected. I never ask for passwords in chat.", {icon:"link", title:"Connections",
-      body:"Browser-based accounts (LinkedIn, WhatsApp, X, YouTube) also need the browser worker host.",
-      actions:[{label:"Open Connections",go:"connections",primary:true}]});
-  }
+  if (/\b(connect|connections|gmail|my accounts)\b/.test(low)) return accountIntent("connect");
   if (/\b(privacy|delete my data|export my data)\b/.test(low)) {
     return done("Your data, your control. Export or delete by type, pause me, change password — all in Privacy.", {icon:"shield", title:"Privacy centre",
       body:"I do not sell data, store passwords in chat, or act externally without your exact approval.",
@@ -818,32 +1296,19 @@ async function sendChat(text, mode="chat") {
       const handled = await handleIntent(text);
       if (handled) { chatBusy=false; save(); if (view==="chat") render(); return handled.reply||""; }
     }
+    const effectiveMode = (mode==="chat" && isResearchText(text)) ? "research" : mode;
     const data = await api("/api/chat", {method:"POST", body:{
-      mode, context:contextString(),
+      mode:effectiveMode, context:contextString(),
       messages:S.chat.slice(-20).map(m=>({role:m.role, content:m.content, attachments:(m.attachments||[]).map(a=>({name:a.name,mimeType:a.mimeType,dataUrl:a.dataUrl,text:a.text}))}))
     }});
-    const reply = data.reply || "";
+    const reply = (data.reply || "") + formatSources(data);
     if (data.emotion) S.emotion = data.emotion;
     chatBusy=false;
     if (view==="chat" && reply) {
       /* Streaming-like reveal updates ONLY this message node, so the
          composer keeps its draft, focus and keyboard. No full render. */
       const msg = pushAssistant(reply);
-      render(); /* creates the node + actions once; composer draft is preserved */
-      const node = document.querySelector(`[data-msg="${S.chat.length-1}"] .msg-text`);
-      if (node) {
-        const words = reply.split(/(?<=\s)/);
-        const step = Math.max(3, Math.ceil(words.length/55)); let i = 0, shown = "";
-        node.textContent = "";
-        await new Promise(res=>{ const timer=setInterval(()=>{
-          shown += words.slice(i,i+step).join(""); i+=step;
-          node.textContent = shown;
-          node.closest(".msg")?.scrollIntoView({block:"end"});
-          if (i>=words.length){ clearInterval(timer); res(); }
-        },24); });
-        node.innerHTML = mdLite(reply);
-        node.closest(".msg")?.scrollIntoView({block:"end"});
-      }
+      await revealReply(msg, reply);
       save(); updateSendBtn();
       return reply;
     } else pushAssistant(reply);
@@ -1071,7 +1536,14 @@ function moneyView() {
 }
 function workView() {
   const groups = [["needs","Needs you"],["running","Running"],["waiting","Waiting"],["done","Done"]];
+  const rems=activeReminders();
   return shell(`
+  ${rems.length?`<div class="menu-group">Reminders</div><div class="list">${rems.map(r=>`
+    <article class="item"><b>${esc(r.title)}</b>
+    <p class="muted small">${esc(fmtWhen(r.dueAt))}${r.status==="due"?" · due now":""}</p>
+    <div class="row"><button class="btn small" data-reminder-done="${esc(r.id)}|-1">Done</button>
+    <button class="btn small" data-reminder-snooze="${esc(r.id)}|-1">Snooze 1 hour</button>
+    <button class="btn small danger" data-reminder-cancel="${esc(r.id)}|-1">Cancel</button></div></article>`).join("")}</div>`:""}
   <form class="card" id="work-form" style="margin-top:16px"><h3>Add work</h3>
     <label class="field">Task<input class="input" id="work-title" required placeholder="Prepare proposal for client"></label>
     <button class="btn primary" style="width:100%">Add to work queue</button></form>
@@ -1188,28 +1660,104 @@ function pollBrowser() {
     } catch { if (++misses>=3) stopBrowserPoll(); }
   }, 2500);
 }
+let connectionsCache=null;
 function connectionsView() {
-  return shell(`<div id="connections-list" class="list" style="margin-top:16px"><div class="item muted">Loading connection states…</div></div>
-  <div class="notice">Scratch never asks for passwords in chat. OAuth accounts connect through the provider. LinkedIn, WhatsApp, X and YouTube use Cloud Browser with your approval.</div>`);
+  if (!S.user || S.localMode) {
+    return shell(`<div class="card" style="margin-top:16px">
+      <h3>Log in to connect accounts</h3>
+      <p class="muted">Account tokens are stored encrypted on the server, so connections need a Scratch account. Device mode cannot connect accounts. After login I bring you back here.</p>
+      <div class="row"><button class="btn primary" data-go="login">Log in</button>
+      <button class="btn" data-go="register">Create account</button></div></div>`);
+  }
+  return shell(`<p class="muted" style="margin:16px 0 4px">Read-only first. Scratch drafts replies for your approval — nothing sends or posts in this version. Never enter passwords in chat; each provider signs you in itself.</p>
+  <div id="connections-list" class="list"><div class="item muted">Loading connection states…</div></div>
+  <div class="notice">LinkedIn, WhatsApp, X and YouTube use Cloud Browser with your approval. That needs the browser worker host, which is not live yet — Scratch will say so honestly instead of faking it.</div>`);
 }
 async function loadConnections() {
+  const el=$("#connections-list"); if(!el) return;
   try {
-    const data = await api("/api/connections");
-    const el = $("#connections-list"); if (!el) return;
-    el.innerHTML = data.providers.map(p=>`<article class="item"><div class="row between"><b>${esc(p.name)}</b>
-      <span class="chip">${p.status==="oauth_ready"?"Ready to connect":p.status==="browser"?"Cloud Browser":"Setup required"}</span></div>
-      <p class="muted small">${esc(p.note)}</p>
-      <button class="btn small" data-connect="${esc(p.id)}|${esc(p.status)}">${p.status==="browser"?"Open in Cloud Browser":"Connect"}</button></article>`).join("");
+    const data=await api("/api/connections",{allowError:true});
+    if (!data.ok) throw new Error(data.message||"Could not load connections");
+    connectionsCache=data;
+    const groups={};
+    for (const p of data.providers) (groups[p.group||"Accounts"]=groups[p.group||"Accounts"]||[]).push(p);
+    el.innerHTML=Object.entries(groups).map(([group,items])=>`
+      <div class="menu-group">${esc(group)}</div>
+      ${items.map(p=>{
+        const state=p.connected?("Connected"+(p.identity?" as "+p.identity:""))
+          :p.needsReconnect?"Reconnect needed"
+          :p.setupRequired?"Founder setup needed"
+          :p.browser?"Cloud Browser":"Not connected";
+        const checked=p.lastChecked?(" · checked "+new Date(p.lastChecked).toLocaleString(undefined,{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})):"";
+        return `<article class="item conn-item"><div class="row between"><b>${esc(p.label||p.name)}</b>
+          <span class="chip ${p.connected?"chip-good":""}">${esc(state)}</span></div>
+          <p class="muted small">${esc(p.note||"")}${esc(checked)}</p>
+          <div class="row">
+          ${p.browser
+            ? `<button class="btn small" data-connect-browser="${esc(p.id)}">Open in Cloud Browser</button>`
+            : p.connected
+              ? `<button class="btn small" data-connect-check="${esc(p.provider)}">Check now</button>
+                 <button class="btn small danger" data-connect-disconnect="${esc(p.provider)}|${esc(p.label||p.name)}">Disconnect</button>`
+              : `<button class="btn small primary" data-connect-start="${esc(p.provider)}">${p.needsReconnect?"Reconnect":"Connect"}</button>`}
+          </div></article>`;}).join("")}`).join("");
     bindConnectButtons();
-  } catch (e) { const el=$("#connections-list"); if (el) el.innerHTML = `<div class="error">${esc(e.message)}</div><button class="btn small" onclick="loadConnections()">Retry</button>`; }
+  } catch (e) {
+    el.innerHTML=`<div class="error">${esc(e.message||"Could not load connections")}</div>
+      <button class="btn small" id="conn-retry">Retry</button>`;
+    const r=$("#conn-retry"); if(r) r.onclick=loadConnections;
+  }
 }
-
+function founderSetupSheet(p) {
+  const steps=(p.setupSteps||[]).map((x,i)=>`<li>${esc(x)}</li>`).join("");
+  modal(`<div class="sheet-head"><h3>Connect ${esc(p.label||p.name)} — founder setup</h3>
+    <button class="icon-btn" id="setup-close" aria-label="Close">${icon("x",19)}</button></div>
+    <p class="muted">This provider app is not created yet, so there is no real sign-in to open. Do these steps once on your phone, then tap Connect again and it will open ${esc(p.label||p.name)} sign-in for real.</p>
+    <ol class="setup-steps">${steps}</ol>
+    <p class="muted small">Exact redirect URI to paste in the provider app:</p>
+    <div class="copy-line"><code>${esc(p.redirectUri||"")}</code>
+      <button class="btn small" id="setup-copy">Copy</button></div>
+    <p class="muted small">Environment variables to add in Vercel (Settings → Environment Variables), then redeploy:</p>
+    <div class="copy-line"><code>${esc((p.envVars||[]).join("\n"))}</code></div>
+    <p class="muted small">Never paste keys or passwords in chat. Keys go only in Vercel.</p>
+    <button class="btn primary" style="width:100%" id="setup-done">Understood</button>`);
+  $("#setup-close").onclick=closeModal;
+  $("#setup-done").onclick=closeModal;
+  const cp=$("#setup-copy");
+  if (cp) cp.onclick=async ()=>{ try{ await navigator.clipboard.writeText(p.redirectUri||""); toast("Redirect URI copied"); }catch{ toast("Copy failed — long-press to copy"); } };
+}
 function bindConnectButtons() {
-  $$("[data-connect]").forEach(b=>b.onclick=()=>{
-    const [id,status]=b.dataset.connect.split("|");
-    const names={gmail:"Gmail","google-calendar":"Google Calendar","google-drive":"Google Drive",outlook:"Outlook",facebook:"Facebook",instagram:"Instagram",threads:"Threads",slack:"Slack",github:"GitHub",linkedin:"LinkedIn",whatsapp:"WhatsApp",x:"X",youtube:"YouTube"};
-    if (status==="browser") startBrowserTask("Open "+(names[id]||id)+" and check what needs my attention. Do not send, post or react to anything.");
-    else modal(`<h3>Connect ${esc(names[id]||id)}</h3><p class="muted">This connection needs its provider app keys added in Vercel first (OAuth). Scratch will never ask for your password in chat. Once keys are live, this button opens the provider sign-in and Scratch reads only with your permission, drafting replies for approval.</p><button class="btn primary" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
+  $$("[data-connect-start]").forEach(b=>b.onclick=async ()=>{
+    const provider=b.dataset.connectStart;
+    const p=(connectionsCache?.providers||[]).find(x=>x.provider===provider);
+    if (p && p.setupRequired) { founderSetupSheet(p); return; }
+    b.disabled=true; b.textContent="Opening sign-in…";
+    try {
+      const data=await api("/api/connections/"+encodeURIComponent(provider)+"/start",{method:"POST",body:{},allowError:true});
+      if (data.ok && data.authorizationUrl) { location.href=data.authorizationUrl; return; }
+      if (data.setupRequired && data.provider) { founderSetupSheet(data.provider); }
+      else toast(data.message||"Could not start sign-in");
+    } catch(e){ toast(e.message||"Could not start sign-in"); }
+    b.disabled=false; loadConnections();
+  });
+  $$("[data-connect-disconnect]").forEach(b=>b.onclick=()=>{
+    const [provider,label]=b.dataset.connectDisconnect.split("|");
+    confirmModal("Disconnect "+label+"?",
+      "Scratch will delete the stored tokens and revoke access at the provider where supported. You can reconnect anytime.",
+      "Disconnect", async ()=>{
+        const data=await api("/api/connections/"+encodeURIComponent(provider)+"/disconnect",{method:"POST",body:{},allowError:true}).catch(e=>({ok:false,message:e.message}));
+        toast(data.ok?"Disconnected":(data.message||"Disconnect failed"));
+        loadConnections();
+      });
+  });
+  $$("[data-connect-check]").forEach(b=>b.onclick=async ()=>{
+    b.disabled=true; b.textContent="Checking…";
+    const data=await api("/api/connections/"+encodeURIComponent(b.dataset.connectCheck)+"/check",{method:"POST",body:{},allowError:true}).catch(e=>({ok:false,message:e.message}));
+    toast(data.ok?("Connected as "+(data.identity||"your account")):(data.message||"Check failed — reconnect may be needed"));
+    loadConnections();
+  });
+  $$("[data-connect-browser]").forEach(b=>b.onclick=()=>{
+    const names={linkedin:"LinkedIn",whatsapp:"WhatsApp",x:"X",youtube:"YouTube"};
+    startBrowserTask("Open "+(names[b.dataset.connectBrowser]||b.dataset.connectBrowser)+" and check what needs my attention. Do not send, post or react to anything.");
   });
 }
 /* ---------- privacy / billing / settings ---------- */
@@ -1223,7 +1771,7 @@ function privacyView() {
     <button class="btn" data-act="terms-page">Terms</button>
   </div></div>
   <div class="list">
-    ${[["chat","Delete chats"],["documents","Delete documents"],["money","Delete money data"],["memory","Delete memory & people"],["browser","Delete browser history"]]
+    ${[["chat","Delete chats"],["documents","Delete documents"],["money","Delete money data"],["memory","Delete memory & people"],["reminders","Delete reminders"],["browser","Delete browser history"]]
       .map(([k,label])=>`<div class="item row between"><span><b>${label}</b></span><button class="btn small danger" data-delete-type="${k}">Delete</button></div>`).join("")}
     <div class="item row between"><span><b>Pause Scratch</b><br><span class="muted small">Stop proactive work until you resume</span></span>
       <button class="btn small" data-act="pause">${S.settings.paused?"Resume":"Pause"}</button></div>
@@ -1349,7 +1897,7 @@ function download(name, content, type="text/plain") {
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 function bind() {
-  $$("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go==="home"?"chat":b.dataset.go));
+  $$("[data-go]").forEach(b=>b.onclick=()=>{ if(view==="connections"&&(b.dataset.go==="login"||b.dataset.go==="register")) localStorage.setItem("scratch_pending_view","connections"); go(b.dataset.go==="home"?"chat":b.dataset.go); });
   $$("[data-person]").forEach(b=>b.onclick=()=>{ S.person=b.dataset.person; save(false); render(); toast(PEOPLE[S.person].label+" person selected"); });
   $$("[data-theme-set]").forEach(b=>b.onclick=()=>{ S.theme=b.dataset.themeSet; save(false); render(); });
   $$("[data-act]").forEach(b=>b.onclick=async (e)=>{
@@ -1385,6 +1933,7 @@ function bind() {
     if (act==="attach") $("#file-picker").click();
     if (act==="new-chat") newChat();
     if (act==="dictate") startDictation();
+    if (act==="plus-sheet") openPlusSheet();
     if (act==="call-start") startCall();
     if (act==="call-talk") {
       if (callState?.listening && callState.recorder?.state==="recording") callState.recorder.stop();
@@ -1454,6 +2003,29 @@ function bind() {
       save(); render(); toast("Chat deleted");
     });
   });
+  $$("[data-msg-read]").forEach(b=>b.onclick=()=>toggleReadAloud(+b.dataset.msgRead,b));
+  $$("[data-msg-regen]").forEach(b=>b.onclick=()=>regenerateLast());
+  const reminderBtn=(attr,fn)=>$$("["+attr+"]").forEach(b=>b.onclick=()=>{
+    const [id,idx]=String(b.dataset[attr.replace("data-","").replace(/-([a-z])/g,(m,c)=>c.toUpperCase())]||"").split("|");
+    fn(id,+idx);
+  });
+  reminderBtn("data-reminder-cancel",(id,idx)=>{
+    const r=(S.reminders||[]).find(x=>x.id===id); if(r) r.status="cancelled";
+    if (idx>=0 && S.chat[idx]?.card) S.chat[idx].card={icon:"bell",title:"Reminder cancelled",body:r?r.title:"",actions:[{label:"Show reminders",prompt:"Show my reminders"}]};
+    save(); render(); toast("Reminder cancelled");
+  });
+  reminderBtn("data-reminder-done",(id,idx)=>{
+    const r=(S.reminders||[]).find(x=>x.id===id); if(r) r.status="done";
+    if (idx>=0 && S.chat[idx]?.card) S.chat[idx].card={icon:"check",title:"Reminder done",body:r?r.title:"",actions:[{label:"Show reminders",prompt:"Show my reminders"}]};
+    save(); render(); toast("Reminder done");
+  });
+  reminderBtn("data-reminder-snooze",(id,idx)=>{
+    const r=(S.reminders||[]).find(x=>x.id===id);
+    if (r){ r.status="active"; r.notifiedAt=""; r.dueAt=new Date(Date.now()+3600000).toISOString(); }
+    if (idx>=0 && S.chat[idx]?.card && r) S.chat[idx].card={icon:"bell",title:"Snoozed · "+fmtWhen(r.dueAt),body:r.title,actions:reminderActions(r)};
+    save(); render(); toast("Snoozed 1 hour");
+  });
+  $$("[data-reminder-notify]").forEach(b=>b.onclick=()=>enableReminderNotifications());
   $$("[data-chat-retry]").forEach(b=>b.onclick=async ()=>{ const t=window.__chatRetryText; window.__chatError=""; if(S.chat.length && S.chat[S.chat.length-1].role==="user" && S.chat[S.chat.length-1].content===t) S.chat.pop(); await sendChat(t, window.__chatRetryMode||"chat"); render(); });
   $$("[data-msg-save]").forEach(b=>b.onclick=()=>{ const m=S.chat[+b.dataset.msgSave]; if(!m)return;
     confirmModal("Save to memory?","Scratch will remember this with your approval.","Save",()=>{ S.memory.unshift({text:m.content.slice(0,500)}); save(); toast("Saved to memory"); }); });
@@ -1476,7 +2048,7 @@ function bind() {
     const k=b.dataset.deleteType;
     confirmModal("Delete this data?","This cannot be undone on this device.","Delete",()=>{
       if(k==="chat"){S.chat=[];S.chatHistory=[];S.currentChatId=uid();} if(k==="documents")S.documents=[]; if(k==="money"){S.money=[];S.budgets={};}
-      if(k==="memory"){S.memory=[];S.people=[];} if(k==="browser"){S.browserTasks=[];browserTask=null;}
+      if(k==="memory"){S.memory=[];S.people=[];} if(k==="reminders")S.reminders=[]; if(k==="browser"){S.browserTasks=[];browserTask=null;}
       save(); render(); toast("Deleted");
     });
   });
@@ -1496,7 +2068,7 @@ function bind() {
     try {
       const data = await api(path,{method:"POST",body});
       clearTimeout(wake);
-      if (data.user) { S.user=data.user; S.localMode=false; save(false); await pullData(); history.replaceState({},"","/"); go(consumePendingGo(),false); toast("Welcome to Scratch"); }
+      if (data.user) { S.user=data.user; S.localMode=false; save(false); await pullData(); history.replaceState({},"","/"); const backTo=localStorage.getItem("scratch_pending_view"); localStorage.removeItem("scratch_pending_view"); go(backTo==="connections"?"connections":consumePendingGo(),false); toast("Welcome to Scratch"); checkDueReminders(); }
       else { btn.disabled=false; btn.innerHTML=original;
         $("#auth-error").innerHTML=`<div class="notice">${esc(data.message||"Done.")}</div>`;
         if(mode==="reset-confirm") setTimeout(()=>go("login"),900); }
@@ -1510,14 +2082,32 @@ function bind() {
   if (chatForm) chatForm.onsubmit=async e=>{
     e.preventDefault(); const input=$("#chat-input"); const text=input.value.trim();
     if(!text && !pendingAttachments.length) return;
-    input.value=""; autoGrow(input); updateSendBtn();
+    input.value=""; autoGrow(input); updateSendBtn(); hideSlashMenu();
     await sendChat(text||"Please read my attachment.");
   };
   const chatInput=$("#chat-input");
   if (chatInput) {
     autoGrow(chatInput); updateSendBtn();
-    chatInput.oninput=()=>{ autoGrow(chatInput); updateSendBtn(); };
+    chatInput.oninput=()=>{
+      autoGrow(chatInput); updateSendBtn();
+      const m=chatInput.value.match(/^\/(\w*)$/);
+      if (m) { if(!slashMenuOpen()) slashActive=0; showSlashMenu(m[1]); }
+      else hideSlashMenu();
+    };
+    chatInput.onblur=()=>setTimeout(hideSlashMenu,180);
     chatInput.onkeydown=e=>{
+      if (slashMenuOpen()) {
+        if (e.key==="ArrowDown"||e.key==="ArrowUp") {
+          e.preventDefault();
+          slashActive=(slashActive+(e.key==="ArrowDown"?1:-1)+slashItems.length)%slashItems.length;
+          showSlashMenu(chatInput.value.slice(1));
+          return;
+        }
+        if (e.key==="Escape") { hideSlashMenu(); return; }
+        if ((e.key==="Enter"||e.key==="Tab") && !e.isComposing) {
+          e.preventDefault(); runCommand(slashItems[slashActive]); return;
+        }
+      }
       /* Desktop: Enter sends, Shift+Enter new line. Phone: Enter = new line. */
       if (e.key==="Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) {
         e.preventDefault(); chatForm?.requestSubmit();
@@ -1687,7 +2277,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load clean chat Scratch v12 — straight to chat, no home. Your data stays safe.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load Scratch v13 — + actions, slash commands, reminders, research and connected accounts. Your data stays safe.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
@@ -1697,7 +2287,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=12", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=13", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
@@ -1735,4 +2325,10 @@ addEventListener("scratch-installed", () => { toast("Scratch installed"); render
   if (params.get("billing")) toast("Billing return received. Plan updates after payment confirmation.");
   render();
   hideSplash();
+  checkDueReminders();
+  if (!reminderTimer) reminderTimer=setInterval(checkDueReminders,60000);
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) checkDueReminders(); });
+  const conn=params.get("connected"), connErr=params.get("connection_error");
+  if (conn) { view="connections"; render(); toast("Connected: "+conn); history.replaceState({},"","/"); }
+  if (connErr) { view="connections"; render(); toast("Connection did not finish: "+connErr); history.replaceState({},"","/"); }
 })();

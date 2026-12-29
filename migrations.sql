@@ -30,3 +30,13 @@ CREATE TABLE IF NOT EXISTS billing_events (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_app_data_user ON app_data(user_id);
+
+CREATE TABLE IF NOT EXISTS connections (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL, identity TEXT, identity_id TEXT,
+  access_token_enc TEXT NOT NULL, refresh_token_enc TEXT, scope TEXT,
+  status TEXT NOT NULL DEFAULT 'connected', expires_at TEXT,
+  last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_connections_user ON connections(user_id);
