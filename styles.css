@@ -364,3 +364,13 @@ img,svg,video{max-width:100%}
   .update-banner{gap:9px;padding:12px}
   .update-banner .btn{padding:8px 12px}
 }
+
+/* ===== v8 chat bubble height fix: bubbles hug their text, never stretch ===== */
+.chat-list{display:flex;flex-direction:column;align-items:stretch;gap:9px;padding:14px 6px 8px}
+.msg{height:fit-content;min-height:0;width:fit-content;max-width:min(85%,520px);padding:10px 14px;white-space:normal;align-self:flex-start;flex:0 0 auto}
+.msg.me{align-self:flex-end;margin-left:auto}
+.msg.scratch{align-self:flex-start;margin-right:auto}
+.msg-text{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
+.msg .who{margin-bottom:4px}
+.msg:empty{display:none}
+@media(max-width:560px){.msg{max-width:85%;padding:9px 13px}.chat-list{padding:12px 4px 8px;gap:8px}}

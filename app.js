@@ -412,15 +412,7 @@ function chatView() {
   const msgs = S.chat.length ? S.chat : [{role:"assistant", content:`${greeting()}. I am ${S.personName}, your second self. Talk to me — what is on your mind?`, reactions:{}}];
   return shell(`
   <div class="chat-list" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">
-      ${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${esc(m.content)}
-      ${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}
-      ${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}
-      <button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button>
-      <div class="reactions" id="react-${i}" hidden>
-        ${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}
-      </div>
-    </div>`).join("")}
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
   </div>
   ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row"></div>
   <form class="composer" id="chat-form">
@@ -466,7 +458,7 @@ function storyView() {
   </div>
   <form id="story-form" style="margin-top:14px"><label class="field">Or your own idea<input class="input" id="story-idea" placeholder="A young builder who…"></label>
   <button class="btn primary" style="width:100%">Start story</button></form></div>
-  <div class="chat-list">${S.chat.slice(-6).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}">${esc(m.content)}</div>`).join("")}</div>`);
+  <div class="chat-list">${S.chat.slice(-6).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}"><span class="msg-text">${esc(m.content)}</span></div>`).join("")}</div>`);
 }
 
 /* ---------- voice call ---------- */
@@ -1153,7 +1145,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=7", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=8", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
