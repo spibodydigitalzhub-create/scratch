@@ -25,7 +25,13 @@ const ICONS = {
   brief:"M5 5h14v14H5zM9 2h6v5H9z",
   eye:"M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6m10 3a3 3 0 1 0-3-3 3 3 0 0 0 3 3",
   chev:"M9 5l7 7-7 7", bolt:"M13 2L4 14h6l-1 8 9-12h-6z",
-  lock:"M6 11h12v10H6zM9 11V8a3 3 0 0 1 6 0v3"
+  lock:"M6 11h12v10H6zM9 11V8a3 3 0 0 1 6 0v3",
+  plus:"M12 5v14M5 12h14",
+  compose:"M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+  copy:"M9 9h11v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+  clock:"M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9m0-13v5l3 2",
+  trash:"M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6M14 11v6",
+  smile:"M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"
 };
 const icon = (name, size=20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]||ICONS.home}"/></svg>`;
 
@@ -122,14 +128,20 @@ function personSVG(kind="woman", emotion="calm", speaking=false, cls="person") {
 const LS_KEY = "scratch_public_v1";
 const blank = () => ({
   user:null, localMode:false, theme:"system", person:"woman", personName:"Scratch",
-  emotion:"calm", chat:[], stories:[], documents:[], goals:[], money:[], budgets:{},
+  emotion:"calm", chat:[], chatHistory:[], currentChatId:"", stories:[], documents:[], goals:[], money:[], budgets:{},
   work:[], approvals:[], memory:[], people:[], feedback:[], settings:{voiceSpeed:1, hideMoney:false},
   browserTasks:[], followUps:[], usage:{chat:0, browser:0, documents:0, callMinutes:0}
 });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch {}
+if (!Array.isArray(S.chat)) S.chat = [];
+if (!Array.isArray(S.chatHistory)) S.chatHistory = [];
+if (!S.currentChatId) S.currentChatId = uid();
+/* v12: after login / device mode / reopen there is NO home or landing.
+   A known user goes straight to chat, even before /api/auth/me answers. */
 let chatBusy=false;
-let view = "landing", viewStack = [], pendingAttachments = [], callState = null, browserPoll = null;
+let view = (S.user || S.localMode) ? "chat" : "landing", viewStack = [], pendingAttachments = [], callState = null, browserPoll = null;
+let clearComposerOnRender = false;
 
 let syncTimer=null, syncBusy=false;
 function save(sync=true) {
@@ -140,7 +152,8 @@ function save(sync=true) {
   }
 }
 async function syncData() {
-  const payload = {profile:{person:S.person,personName:S.personName,theme:S.theme}, chat:S.chat.slice(-100),
+  const payload = {profile:{person:S.person,personName:S.personName,theme:S.theme},
+    chat:{current:S.chat.slice(-100), currentChatId:S.currentChatId, history:(S.chatHistory||[]).slice(0,30)},
     memory:S.memory, people:S.people, goals:S.goals, money:{entries:S.money,budgets:S.budgets},
     documents:S.documents, work:{work:S.work,approvals:S.approvals}, stories:S.stories, settings:S.settings};
   for (const [ns,data] of Object.entries(payload)) {
@@ -156,7 +169,21 @@ async function pullData() {
       if(!r.ok || r.data==null) continue;
       const d=r.data;
       if(ns==="profile"&&d){ if(d.person)S.person=d.person; if(d.personName)S.personName=d.personName; if(d.theme)S.theme=d.theme; }
-      if(ns==="chat") S.chat=mergeArr(S.chat,d,m=>m.at+"|"+m.content);
+      if(ns==="chat"){
+        /* v12 object form {current,currentChatId,history}; old array form still read.
+           Messages already archived in history never resurrect into current chat. */
+        if (Array.isArray(d)) {
+          const inHist=new Set((S.chatHistory||[]).flatMap(c=>(c.messages||[]).map(m=>m.at+"|"+m.content)));
+          S.chat=mergeArr(S.chat,d.filter(m=>!inHist.has(m.at+"|"+m.content)),m=>m.at+"|"+m.content);
+        } else if (d && typeof d==="object") {
+          if (Array.isArray(d.history)) {
+            const ids=new Set((S.chatHistory||[]).map(c=>c.id));
+            S.chatHistory=[...(S.chatHistory||[]), ...d.history.filter(c=>c&&c.id&&!ids.has(c.id))].slice(0,30);
+          }
+          const inHist=new Set((S.chatHistory||[]).flatMap(c=>(c.messages||[]).map(m=>m.at+"|"+m.content)));
+          if (Array.isArray(d.current)) S.chat=mergeArr(S.chat,d.current.filter(m=>!inHist.has(m.at+"|"+m.content)),m=>m.at+"|"+m.content);
+        }
+      }
       if(ns==="memory") S.memory=mergeArr(S.memory,d,m=>m.text);
       if(ns==="people") S.people=mergeArr(S.people,d,m=>m.name);
       if(ns==="goals") S.goals=mergeArr(S.goals,d,m=>m.id||m.title);
@@ -225,6 +252,76 @@ function greeting() {
   const part = h<12 ? "Good morning" : h<17 ? "Good afternoon" : "Good evening";
   const name = S.user?.name?.split(" ")[0] || "";
   return name ? `${part}, ${name}` : part;
+}
+/* ---------- chat history: new chat archives, never deletes ---------- */
+function chatTitle(msgs) {
+  const f = (msgs||[]).find(m=>m.role==="user" && m.content) || (msgs||[])[0];
+  return ((f?.content || "Chat").replace(/\s+/g," ").slice(0,64)) || "Chat";
+}
+function archiveCurrentChat() {
+  if (!S.chat.length) return;
+  const id = S.currentChatId || uid();
+  /* Archived copies keep text; large image data stays only in current chat
+     so localStorage cannot blow up with old photos. */
+  const msgs = S.chat.slice(-100).map(m=>({...m, attachments:(m.attachments||[]).map(a=>({name:a.name,mimeType:a.mimeType,text:a.text}))}));
+  S.chatHistory = [{id, title:chatTitle(S.chat), messages:msgs,
+    updatedAt:S.chat[S.chat.length-1]?.at || new Date().toISOString()},
+    ...(S.chatHistory||[]).filter(c=>c.id!==id)].slice(0,30);
+}
+function newChat() {
+  if (chatBusy) { toast("Wait for Scratch to finish this reply first"); return; }
+  archiveCurrentChat();
+  S.chat = []; S.currentChatId = uid(); pendingAttachments = []; window.__chatError = "";
+  clearComposerOnRender = true; viewStack = []; view = "chat"; save(); render();
+  setTimeout(()=>$("#chat-input")?.focus(), 60);
+}
+function openHistoryChat(id) {
+  if (chatBusy) { toast("Wait for Scratch to finish this reply first"); return; }
+  if (id === S.currentChatId) { view="chat"; render(); return; }
+  const entry = (S.chatHistory||[]).find(c=>c.id===id); if (!entry) return;
+  archiveCurrentChat();
+  S.chatHistory = (S.chatHistory||[]).filter(c=>c.id!==id);
+  S.chat = entry.messages || []; S.currentChatId = id;
+  pendingAttachments = []; window.__chatError = "";
+  clearComposerOnRender = true; viewStack = []; view = "chat"; save(); render();
+}
+/* ---------- in-chat voice dictation (Web Speech API) ---------- */
+let dictation = null;
+function startDictation() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    confirmModal("Voice typing not supported here",
+      "This browser cannot do in-chat voice typing. You can still talk with Scratch on a voice call.",
+      "Voice call", ()=>go("call"));
+    return;
+  }
+  if (dictation) { dictation.stop(); return; }
+  const input = $("#chat-input"); if (!input) return;
+  const rec = new SR(); dictation = rec;
+  rec.lang = navigator.language || "en-US"; rec.interimResults = true; rec.continuous = false;
+  const base = input.value ? input.value.replace(/\s+$/,"") + " " : "";
+  const btn = $("#dictate-btn");
+  btn?.classList.add("dictating"); btn?.setAttribute("aria-label","Stop voice typing");
+  toast("Listening… speak now");
+  rec.onresult = (e) => {
+    let final = "", interim = "";
+    for (let i=0;i<e.results.length;i++) {
+      if (e.results[i].isFinal) final += e.results[i][0].transcript;
+      else interim += e.results[i][0].transcript;
+    }
+    input.value = base + final + interim;
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+  };
+  rec.onerror = (e) => toast(e.error==="not-allowed"
+    ? "Microphone blocked. Allow microphone for Scratch, or type."
+    : "Voice typing stopped. Try again or type.");
+  rec.onend = () => { dictation = null; btn?.classList.remove("dictating"); btn?.setAttribute("aria-label","Voice typing"); input.focus(); };
+  try { rec.start(); } catch { dictation = null; toast("Voice typing could not start. Type instead."); }
+}
+function autoGrow(el) { if (!el) return; el.style.height="auto"; el.style.height=Math.min(el.scrollHeight,120)+"px"; }
+function updateSendBtn() {
+  const btn = $("#chat-send"), input = $("#chat-input"); if (!btn || !input) return;
+  btn.disabled = chatBusy || (!input.value.trim() && !pendingAttachments.length);
 }
 
 /* ---------- PWA install ---------- */
@@ -387,32 +484,57 @@ function legalView(kind) {
 
 /* ---------- app shell ---------- */
 const MENU = [
-  ["Talk", [["chat","chat","Chat","Talk, upload, react"],["call","call","Voice call","Speak with your person"],["story","story","Story","Interactive storytelling"]]],
+  ["Talk", [["chat","chat","Chat","Talk, upload, react"],["clock","history","Chat history","New chat and old chats"],["call","call","Voice call","Speak with your person"],["story","story","Story","Interactive storytelling"]]],
   ["Work", [["work","work","Work","Tasks and next steps"],["check","approvals","Approvals","Drafts waiting for you"],["brief","brief","Morning brief","Your day in one place"],["globe","browser","Cloud Browser","Watch Scratch browse"]]],
   ["Life", [["goal","goals","Goals","Milestones and progress"],["money","money","Money","Income, expenses, budgets"],["people","people","People","Who matters"],["brain","memory","Memory","What Scratch remembers"]]],
   ["Create", [["doc","documents","Documents","Create, edit, export"]]],
   ["Accounts", [["link","connections","Connections","Gmail, social, work accounts"]]],
-  ["Settings", [["user","settings","Person & voice","Change your Scratch"],["shield","privacy","Privacy","Export, delete, permissions"],["card","billing","Billing","Free and Pro $9"],["sun","theme-page","Theme","Light, dark or system"]]]
+  ["Settings", [["user","profile","Profile","Your account"],["user","settings","Person & voice","Change your Scratch"],["shield","privacy","Privacy","Export, delete, permissions"],["card","billing","Billing","Free and Pro $9"],["sun","theme-page","Theme","Light, dark or system"]]]
 ];
-const TITLES = {home:"Home",menu:"Menu",chat:"Chat",call:"Voice call",story:"Story",work:"Work",approvals:"Approvals",brief:"Morning brief",browser:"Cloud Browser",goals:"Goals",money:"Money",people:"People",memory:"Memory",documents:"Documents",connections:"Connections",settings:"Person & voice",privacy:"Privacy",billing:"Billing","theme-page":"Theme",profile:"Profile"};
+const TITLES = {home:"Chat",menu:"Menu",chat:"Chat",history:"Chats",call:"Voice call",story:"Story",work:"Work",approvals:"Approvals",brief:"Morning brief",browser:"Cloud Browser",goals:"Goals",money:"Money",people:"People",memory:"Memory",documents:"Documents",connections:"Connections",settings:"Person & voice",privacy:"Privacy",billing:"Billing","theme-page":"Theme",profile:"Profile"};
 function shell(content, title) {
+  /* v12 clean Percy chat: NO bottom nav, NO home. Header carries menu,
+     person/profile, call and new chat. Everything else lives in Menu. */
   const approvals = S.approvals.filter(a=>a.status==="waiting").length;
-  const nav = [["chat","chat","Chat"],["menu","menu","Menu"],["profile","user","Profile"]];
+  const menuBtn = `<button class="icon-btn head-btn" data-go="menu" aria-label="Menu">${icon("menu")}${approvals?`<span class="badge head-badge">${approvals}</span>`:""}</button>`;
+  const newBtn = `<button class="icon-btn" data-act="new-chat" aria-label="New chat" title="New chat">${icon("compose")}</button>`;
+  const profileBtn = `<button class="icon-btn" data-go="profile" aria-label="Profile">${icon("user")}</button>`;
   const head = view==="chat"
-    ? `<span class="chat-avatar">${personSVG(S.person,S.emotion)}</span>
-       <h2>${esc(S.personName)}<span class="sub">${S.settings.paused?"Paused":S.localMode?"Device mode · your second self":"Your second self · here with you"}</span></h2>
-       <button class="icon-btn" data-go="call" aria-label="Voice call">${icon("call")}</button>`
+    ? `${menuBtn}
+       <button class="chat-id" data-go="profile" aria-label="Profile">
+         <span class="chat-avatar">${personSVG(S.person,S.emotion)}</span>
+         <span class="chat-id-text"><b>${esc(S.personName)}</b><span>${S.settings.paused?"Paused":S.localMode?"Device mode · your second self":"Your second self · here with you"}</span></span>
+       </button>
+       <button class="icon-btn" data-go="call" aria-label="Voice call">${icon("call")}</button>
+       ${newBtn}`
     : `<button class="icon-btn" data-act="back" aria-label="Back">${icon("back")}</button>
-       <h2>${esc(title||TITLES[view]||"Scratch")}</h2>${logoSVG(30)}`;
-  return `<div class="app">
-    <header class="app-head">${head}
-      <button class="icon-btn" data-act="theme" aria-label="Toggle theme">${icon("sun")}</button>
-    </header>
+       <h2>${esc(title||TITLES[view]||"Scratch")}</h2>
+       ${view!=="menu"?menuBtn:""}${newBtn}${view!=="profile"?profileBtn:""}`;
+  return `<div class="app ${view==="chat"?"app-chat":""}">
+    <header class="app-head">${head}</header>
     ${content}
-  </div>
-  <nav class="bottom-nav" aria-label="Main">
-    ${nav.map(([v,i,label])=>`<button data-go="${v}" class="${view===v?"active":""}"><span class="ic">${icon(i,21)}</span>${label}${v==="menu"&&approvals?`<span class="badge">${approvals}</span>`:""}</button>`).join("")}
-  </nav>`;
+  </div>`;
+}
+function historyView() {
+  const items = S.chatHistory || [];
+  const when = (iso) => { const d=new Date(iso); return isNaN(d) ? "" :
+    d.toLocaleDateString(undefined,{day:"numeric",month:"short"}) + " · " +
+    d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}); };
+  return shell(`<div class="history-head">
+      <div><h3>Your chats</h3><p class="muted small" style="margin:0">New chat keeps the old one here. Nothing is deleted.</p></div>
+      <button class="btn primary" data-act="new-chat">${icon("compose",17)} New chat</button>
+    </div>
+    ${S.chat.length?`<button class="menu-row" data-go="chat"><span class="ic">${icon("chat")}</span><span><b>Current chat</b><span>${esc(chatTitle(S.chat))} · ${S.chat.length} messages</span></span><span class="spacer"></span><span class="chev">${icon("chev",18)}</span></button>`:""}
+    <div id="history-list">${items.length ? items.map(c=>`
+      <div class="history-row">
+        <button class="history-open" data-history-open="${esc(c.id)}">
+          <b>${esc(c.title||"Chat")}</b>
+          <span>${esc(when(c.updatedAt))} · ${(c.messages||[]).length} messages</span>
+        </button>
+        <button class="icon-btn" data-history-delete="${esc(c.id)}" aria-label="Delete this chat">${icon("trash",18)}</button>
+      </div>`).join("")
+      : `<div class="item muted">No old chats yet. Tap New chat and the chat you leave will be kept here.</div>`}
+    </div>`);
 }
 function menuView() {
   return shell(`${installCard()}
@@ -436,6 +558,51 @@ function profileView() {
     </div></div>`);
 }
 
+/* ---------- safe markdown-lite: escape first, never raw HTML ---------- */
+function mdInline(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (m,c)=>{ codes.push(c); return "\u0000"+(codes.length-1)+"\u0000"; });
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  s = s.replace(/\u0000(\d+)\u0000/g, (m,i)=>"<code>"+codes[+i]+"</code>");
+  return s;
+}
+function mdLite(text) {
+  const lines = esc(text||"").split("\n");
+  let html="", para=[], list=null, code=null;
+  const flushPara=()=>{ if(para.length){ html+="<p>"+para.map(mdInline).join("<br>")+"</p>"; para=[]; } };
+  const flushList=()=>{ if(list){ html+="</"+list+">"; list=null; } };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/,"");
+    if (/^```/.test(line.trim())) {
+      if (code===null){ flushPara(); flushList(); code=[]; }
+      else { html+="<pre><code>"+code.join("\n")+"</code></pre>"; code=null; }
+      continue;
+    }
+    if (code!==null){ code.push(raw); continue; }
+    const h = line.match(/^(#{1,4})\s+(.+)/);
+    if (h){ flushPara(); flushList(); const lvl=h[1].length<=2?3:4;
+      html+=`<h${lvl} class="md-h">${mdInline(h[2])}</h${lvl}>`; continue; }
+    const ul = line.match(/^\s*[-*•]\s+(.+)/), ol = line.match(/^\s*\d+[.)]\s+(.+)/);
+    if (ul||ol){ flushPara(); const kind=ul?"ul":"ol";
+      if (list!==kind){ flushList(); html+=`<${kind} class="md-list">`; list=kind; }
+      html+="<li>"+mdInline((ul||ol)[1])+"</li>"; continue; }
+    if (!line.trim()){ flushPara(); flushList(); continue; }
+    flushList(); para.push(line.replace(/^\s*>\s?/,""));
+  }
+  if (code!==null) html+="<pre><code>"+code.join("\n")+"</code></pre>";
+  flushPara(); flushList();
+  return html || "<p></p>";
+}
+function msgTextHTML(m) {
+  return m.role==="user"
+    ? `<span class="msg-text">${esc(m.content)}</span>`
+    : `<div class="msg-text md">${mdLite(m.content)}</div>`;
+}
+
 /* ---------- chat ---------- */
 function cardHTML(m, i) {
   const c = m.card; if (!c) return "";
@@ -456,7 +623,8 @@ function cardHTML(m, i) {
     ${(c.actions||[]).length?`<div class="row" style="margin-top:12px">${c.actions.map(btn).join("")}</div>`:""}</div>`;
 }
 const SUGGESTIONS = ["Make my morning brief","Create a CV for me","Add a goal: land a paid remote role",
-  "I spent 20 cedis on transport","Tell me a story","Draft a message for approval","Open example.com","What can you do?"];
+  "I spent 20 cedis on transport","Tell me a story","What can you do?",
+  "Draft a message for approval","Open example.com"];
 function chatView() {
   const empty = !S.chat.length;
   const msgs = S.chat;
@@ -464,21 +632,24 @@ function chatView() {
   ${empty?`<div class="chat-empty">
       <div class="aura">${personSVG(S.person,S.emotion)}</div>
       <h2>${esc(greeting())}</h2>
-      <p class="muted">I am ${esc(S.personName)}, your second self. Ask me to do work right here — documents, goals, money, tasks, stories, browsing, briefs. I prepare, you approve.</p>
-      <div class="suggest">${SUGGESTIONS.map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
+      <p class="muted">I am ${esc(S.personName)}, your second self. Ask me to do work right here. I prepare, you approve.</p>
+      <div class="suggest">${SUGGESTIONS.slice(0,6).map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
     </div>`:""}
-  <div class="chat-list" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}<span class="msg-text">${esc(m.content)}</span>${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+  <div class="chat-list ${empty?"chat-list-empty":""}" id="chat-list">
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions"><button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
   ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="typing"><i></i><i></i><i></i></span></div>`:""}
   </div>
-  ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row">${pendingAttachments.map((a,i)=>`<span class="chip">${esc(a.name)} <button data-att-remove="${i}" aria-label="Remove">×</button></span>`).join("")}</div>
-  <form class="composer" id="chat-form">
-    <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
-    <textarea id="chat-input" rows="1" placeholder="Message Scratch… ask me to do anything"></textarea>
-    <button class="icon-btn" type="button" data-go="call" aria-label="Voice call">${icon("mic")}</button>
-    <button class="btn primary" type="submit" aria-label="Send" ${chatBusy?"disabled":""}>${icon("send",18)}</button>
-  </form>
-  <p class="muted small" style="text-align:center">Scratch is honest AI. External sending always needs your approval.</p>`);
+  <div class="composer-dock">
+    ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}
+    <div id="attach-preview" class="row">${pendingAttachments.map((a,i)=>`<span class="chip">${esc(a.name)} <button data-att-remove="${i}" aria-label="Remove">×</button></span>`).join("")}</div>
+    <form class="composer" id="chat-form">
+      <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
+      <textarea id="chat-input" rows="1" placeholder="Message Scratch…" aria-label="Message Scratch"></textarea>
+      <button class="icon-btn" type="button" id="dictate-btn" data-act="dictate" aria-label="Voice typing" title="Voice typing">${icon("mic")}</button>
+      <button class="btn primary" type="submit" id="chat-send" aria-label="Send" disabled>${icon("send",18)}</button>
+    </form>
+    <p class="composer-note">Scratch is honest AI and can make mistakes. Nothing sends without your approval.</p>
+  </div>`);
 }
 function pushAssistant(content, card) {
   const m = {role:"assistant", content, reactions:{}, at:new Date().toISOString()};
@@ -502,7 +673,7 @@ async function handleIntent(text) {
 
   if (/^(what can you do|help|your features|show features)\b/.test(low)) {
     return done("I work right here in chat, like a real second self. Ask me, for example:", {icon:"bolt", title:"Things I can do in chat",
-      body:"• Create documents (CV, letter, proposal…)\n• Add goals, tasks and money entries\n• Morning brief and today plan\n• Stories, memory and people\n• Drafts for your approval\n• Browser tasks (watch me work)\n• Voice call — tap the mic",
+      body:"• Create documents (CV, letter, proposal…)\n• Add goals, tasks and money entries\n• Morning brief and today plan\n• Stories, memory and people\n• Drafts for your approval\n• Browser tasks (watch me work)\n• Voice typing — tap the mic · voice call from the top",
       actions:[{label:"Morning brief",prompt:"Make my morning brief",primary:true},{label:"Create a document",prompt:"Create a CV for me"},{label:"Menu",go:"menu"}]});
   }
   let m;
@@ -654,14 +825,27 @@ async function sendChat(text, mode="chat") {
     const reply = data.reply || "";
     if (data.emotion) S.emotion = data.emotion;
     chatBusy=false;
-    if (view==="chat" && reply) { /* streaming-like reveal */
-      const msg = pushAssistant("");
-      const words = reply.split(/(?<=\s)/); let i = 0;
-      await new Promise(res=>{ const timer=setInterval(()=>{
-        msg.content += words.slice(i,i+3).join(""); i+=3;
-        if (view==="chat") render();
-        if (i>=words.length){ clearInterval(timer); msg.content=reply; res(); }
-      },24); });
+    if (view==="chat" && reply) {
+      /* Streaming-like reveal updates ONLY this message node, so the
+         composer keeps its draft, focus and keyboard. No full render. */
+      const msg = pushAssistant(reply);
+      render(); /* creates the node + actions once; composer draft is preserved */
+      const node = document.querySelector(`[data-msg="${S.chat.length-1}"] .msg-text`);
+      if (node) {
+        const words = reply.split(/(?<=\s)/);
+        const step = Math.max(3, Math.ceil(words.length/55)); let i = 0, shown = "";
+        node.textContent = "";
+        await new Promise(res=>{ const timer=setInterval(()=>{
+          shown += words.slice(i,i+step).join(""); i+=step;
+          node.textContent = shown;
+          node.closest(".msg")?.scrollIntoView({block:"end"});
+          if (i>=words.length){ clearInterval(timer); res(); }
+        },24); });
+        node.innerHTML = mdLite(reply);
+        node.closest(".msg")?.scrollIntoView({block:"end"});
+      }
+      save(); updateSendBtn();
+      return reply;
     } else pushAssistant(reply);
     save(); if (["chat","story"].includes(view)) render();
     return reply;
@@ -682,7 +866,7 @@ function storyView() {
   </div>
   <form id="story-form" style="margin-top:14px"><label class="field">Or your own idea<input class="input" id="story-idea" placeholder="A young builder who…"></label>
   <button class="btn primary" style="width:100%">Start story</button></form></div>
-  <div class="chat-list">${S.chat.slice(-8).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}"><span class="msg-text">${esc(m.content)}</span></div>`).join("")}</div>
+  <div class="chat-list">${S.chat.slice(-8).map(m=>`<div class="msg ${m.role==="user"?"me":"scratch"}">${msgTextHTML(m)}</div>`).join("")}</div>
   <form id="story-continue" class="composer"><textarea id="story-move" rows="1" placeholder="Your move: what happens next?"></textarea><button class="btn primary" type="submit">${icon("send",18)}</button></form>
   <div class="row"><button class="btn small" data-act="story-save">Save story to library</button><button class="btn small" data-act="feedback">Leave a comment</button></div>
   <h3 style="margin:18px 0 8px">Story library</h3>
@@ -1112,7 +1296,14 @@ function feedbackPrompt(context="chat") {
 function render() {
   applyTheme();
   const root = $("#app");
+  /* Preserve composer draft + focus across re-renders (reactions, replies). */
+  const prevInput = $("#chat-input");
+  const savedComposer = (!clearComposerOnRender && prevInput)
+    ? {value:prevInput.value, start:prevInput.selectionStart, end:prevInput.selectionEnd,
+       focused:document.activeElement===prevInput} : null;
+  clearComposerOnRender = false;
   const inApp = S.user || S.localMode;
+  if (inApp && (view==="landing" || view==="home")) view = "chat"; /* no home, ever, after login */
   if (!inApp && !["landing","login","register","reset","reset-confirm","privacy-page","terms-page"].includes(view)) view = "landing";
   switch (view) {
     case "landing": root.innerHTML = landing(); break;
@@ -1120,6 +1311,7 @@ function render() {
     case "privacy-page": case "terms-page": root.innerHTML = legalView(view); break;
     case "home": view="chat"; root.innerHTML = chatView(); break;
     case "menu": root.innerHTML = menuView(); break;
+    case "history": root.innerHTML = historyView(); break;
     case "profile": root.innerHTML = profileView(); break;
     case "chat": root.innerHTML = chatView(); { const l=$("#chat-list"); if(l) l.lastElementChild?.scrollIntoView({block:"end"}); } break;
     case "call": root.innerHTML = callView(); break;
@@ -1140,6 +1332,14 @@ function render() {
     default: root.innerHTML = inApp ? chatView() : landing();
   }
   bind();
+  if (view==="chat" && savedComposer) {
+    const inp = $("#chat-input");
+    if (inp) {
+      inp.value = savedComposer.value; autoGrow(inp); updateSendBtn();
+      if (savedComposer.focused) { inp.focus();
+        try { inp.setSelectionRange(savedComposer.start, savedComposer.end); } catch {} }
+    }
+  }
 }
 
 /* ---------- events ---------- */
@@ -1183,6 +1383,8 @@ function bind() {
       <button class="btn primary" style="width:100%" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
     if (act==="pw-eye") { const inp=b.closest(".pw-wrap")?.querySelector("input"); if(inp) inp.type = inp.type==="password" ? "text" : "password"; }
     if (act==="attach") $("#file-picker").click();
+    if (act==="new-chat") newChat();
+    if (act==="dictate") startDictation();
     if (act==="call-start") startCall();
     if (act==="call-talk") {
       if (callState?.listening && callState.recorder?.state==="recording") callState.recorder.stop();
@@ -1235,6 +1437,23 @@ function bind() {
     if (q==="document") { S.documents.unshift({id:uid(),title:"Untitled document",type:"Blank document",body:"",at:new Date().toISOString()}); S.usage.documents++; save(); go("documents"); }
   });
   $$("[data-react-toggle]").forEach(b=>b.onclick=()=>{ const el=document.getElementById("react-"+b.dataset.reactToggle); if(el) el.hidden=!el.hidden; });
+  $$("[data-msg-copy]").forEach(b=>b.onclick=async ()=>{
+    const m=S.chat[+b.dataset.msgCopy]; if(!m) return;
+    try { await navigator.clipboard.writeText(m.content); toast("Copied"); }
+    catch {
+      const ta=document.createElement("textarea"); ta.value=m.content;
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast("Copied"); } catch { toast("Copy failed on this browser"); }
+      ta.remove();
+    }
+  });
+  $$("[data-history-open]").forEach(b=>b.onclick=()=>openHistoryChat(b.dataset.historyOpen));
+  $$("[data-history-delete]").forEach(b=>b.onclick=()=>{
+    confirmModal("Delete this chat?","This old chat will be removed from this device and your synced history. This cannot be undone.","Delete chat",()=>{
+      S.chatHistory=(S.chatHistory||[]).filter(c=>c.id!==b.dataset.historyDelete);
+      save(); render(); toast("Chat deleted");
+    });
+  });
   $$("[data-chat-retry]").forEach(b=>b.onclick=async ()=>{ const t=window.__chatRetryText; window.__chatError=""; if(S.chat.length && S.chat[S.chat.length-1].role==="user" && S.chat[S.chat.length-1].content===t) S.chat.pop(); await sendChat(t, window.__chatRetryMode||"chat"); render(); });
   $$("[data-msg-save]").forEach(b=>b.onclick=()=>{ const m=S.chat[+b.dataset.msgSave]; if(!m)return;
     confirmModal("Save to memory?","Scratch will remember this with your approval.","Save",()=>{ S.memory.unshift({text:m.content.slice(0,500)}); save(); toast("Saved to memory"); }); });
@@ -1256,7 +1475,7 @@ function bind() {
   $$("[data-delete-type]").forEach(b=>b.onclick=()=>{
     const k=b.dataset.deleteType;
     confirmModal("Delete this data?","This cannot be undone on this device.","Delete",()=>{
-      if(k==="chat")S.chat=[]; if(k==="documents")S.documents=[]; if(k==="money"){S.money=[];S.budgets={};}
+      if(k==="chat"){S.chat=[];S.chatHistory=[];S.currentChatId=uid();} if(k==="documents")S.documents=[]; if(k==="money"){S.money=[];S.budgets={};}
       if(k==="memory"){S.memory=[];S.people=[];} if(k==="browser"){S.browserTasks=[];browserTask=null;}
       save(); render(); toast("Deleted");
     });
@@ -1291,9 +1510,20 @@ function bind() {
   if (chatForm) chatForm.onsubmit=async e=>{
     e.preventDefault(); const input=$("#chat-input"); const text=input.value.trim();
     if(!text && !pendingAttachments.length) return;
-    input.value="";
+    input.value=""; autoGrow(input); updateSendBtn();
     await sendChat(text||"Please read my attachment.");
   };
+  const chatInput=$("#chat-input");
+  if (chatInput) {
+    autoGrow(chatInput); updateSendBtn();
+    chatInput.oninput=()=>{ autoGrow(chatInput); updateSendBtn(); };
+    chatInput.onkeydown=e=>{
+      /* Desktop: Enter sends, Shift+Enter new line. Phone: Enter = new line. */
+      if (e.key==="Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) {
+        e.preventDefault(); chatForm?.requestSubmit();
+      }
+    };
+  }
   $$("[data-prompt]").forEach(b=>b.onclick=async ()=>{ if(view!=="chat") go("chat"); await sendChat(b.dataset.prompt); });
   $$("[data-money-confirm]").forEach(b=>b.onclick=()=>{
     const msg=S.chat[+b.dataset.moneyConfirm]; const money=msg?.card?.money; if(!money) return;
@@ -1445,6 +1675,7 @@ $("#file-picker").addEventListener("change", async (e)=>{
   e.target.value="";
   const prev=$("#attach-preview");
   if (prev) prev.innerHTML=pendingAttachments.map(a=>`<span class="chip">${esc(a.name)}</span>`).join("");
+  updateSendBtn();
   if (pendingAttachments.length) toast(pendingAttachments.length+" file(s) attached — send your message");
 });
 /* init */
@@ -1456,7 +1687,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load chat-first Scratch. Your data stays safe.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load clean chat Scratch v12 — straight to chat, no home. Your data stays safe.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
@@ -1466,7 +1697,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=11", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=12", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
@@ -1497,8 +1728,10 @@ addEventListener("scratch-installed", () => { toast("Scratch installed"); render
   }
   try {
     const me=await api("/api/auth/me",{allowError:true});
-    if (me.ok && me.user) { S.user=me.user; S.localMode=false; await pullData(); if(view==="landing") view="chat"; }
+    if (me.ok && me.user) { S.user=me.user; S.localMode=false; await pullData(); }
   } catch {}
+  /* Reopen rule: logged-in or device-mode users land in chat, never home. */
+  if ((S.user || S.localMode) && view==="landing") view="chat";
   if (params.get("billing")) toast("Billing return received. Plan updates after payment confirmation.");
   render();
   hideSplash();

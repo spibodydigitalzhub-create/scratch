@@ -379,3 +379,79 @@ ul.ticks li::before{content:"";flex:none;width:18px;height:18px;margin-top:2px;b
 .aura{background:radial-gradient(circle at 50% 30%,rgba(242,109,13,.16),transparent 68%),var(--surface2)}
 .person{filter:drop-shadow(0 10px 18px rgba(0,0,0,.22))}
 @media(max-width:560px){.chat-empty{padding-top:26px}.chat-empty .aura{width:128px}.action-card{padding:13px 14px}}
+
+/* ===== v12 clean Percy chat: no home, no bottom nav, fixed composer ===== */
+.bottom-nav{display:none!important}
+.app{padding-bottom:44px}
+.app-chat{padding-bottom:0}
+.app-head{gap:4px}
+.head-btn{position:relative}
+.head-badge{position:absolute;top:1px;right:0;min-width:17px;height:17px;font-size:10.5px}
+.chat-id{display:flex;align-items:center;gap:10px;flex:1;min-width:0;border:0;background:transparent;
+  color:var(--text);text-align:left;padding:2px 4px;border-radius:12px}
+.chat-id:active{background:var(--surface2)}
+.chat-id-text{min-width:0;display:block}
+.chat-id-text b{display:block;font-size:17px;font-weight:700;letter-spacing:-.015em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+.chat-id-text span{display:block;font-size:11.5px;color:var(--muted);font-weight:600;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-avatar{width:38px;height:38px}
+/* compact empty chat: greeting + chips, not a dashboard */
+.chat-empty{padding:34px 4px 8px}
+.chat-empty .aura{width:88px;margin:0 auto 14px}
+.chat-empty h2{font-size:25px;margin-bottom:6px}
+.chat-empty p{font-size:15px}
+.suggest{margin-top:18px}
+/* last message never hides behind the fixed composer dock */
+.chat-list{padding-bottom:178px}
+.app-chat .chat-empty{padding-bottom:150px}
+.composer-dock{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:40;
+  width:min(720px,100%);padding:8px 14px calc(8px + env(safe-area-inset-bottom));
+  background:var(--bg)}
+.composer-dock .error{margin:0 0 8px}
+.composer-dock #attach-preview:empty{display:none}
+.composer-dock #attach-preview{margin-bottom:8px}
+.composer{position:sticky;bottom:12px;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.composer-dock .composer{position:static;bottom:auto}
+.composer-note{text-align:center;color:var(--muted);font-size:11.5px;margin:7px 4px 0;line-height:1.35}
+.composer .btn.primary:disabled{opacity:.4;cursor:default}
+#dictate-btn.dictating{color:#fff;background:var(--orange);animation:pulse 1s infinite}
+/* message actions: small, quiet */
+.msg-actions{display:flex;gap:2px;margin-top:3px}
+.msg.me .msg-actions{justify-content:flex-end}
+.msg.me .reactions{margin-left:auto}
+.react-btn{opacity:.55}
+.react-btn:active{transform:scale(.92)}
+/* markdown-lite */
+.md p{margin:0 0 10px}
+.md p:last-child{margin-bottom:0}
+.md .md-h{margin:16px 0 8px;font-size:17px}
+.md .md-h:first-child{margin-top:0}
+.md h4.md-h{font-size:15.5px}
+.md-list{margin:0 0 10px;padding-left:22px}
+.md-list li{margin:4px 0}
+.md code{background:var(--surface3);border-radius:6px;padding:1px 6px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+.md pre{background:var(--surface2);border:1px solid var(--border);border-radius:12px;
+  padding:13px 14px;overflow-x:auto;margin:0 0 10px}
+.md pre code{background:transparent;padding:0;font-size:13.5px;line-height:1.55;white-space:pre}
+.md a{overflow-wrap:anywhere}
+/* chat history */
+.history-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 10px}
+.history-head h3{margin:0 0 2px;font-size:19px}
+.history-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--border)}
+.history-open{flex:1;min-width:0;text-align:left;border:0;background:transparent;color:var(--text);
+  padding:14px 2px;display:block}
+.history-open b{display:block;font-size:15.5px;font-weight:650;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.history-open span{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.history-open:active{background:var(--surface2)}
+@media(max-width:560px){
+  .app{padding:0 16px 40px}
+  .app-chat{padding-bottom:0}
+  .chat-list{padding-bottom:186px}
+  .composer-dock{padding-left:12px;padding-right:12px}
+  .chat-empty .aura{width:80px}
+  .history-head{align-items:flex-start}
+}
+.chat-list-empty{padding:0}
