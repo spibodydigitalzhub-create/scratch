@@ -111,7 +111,7 @@ function toast(msg) { const el=$("#toast"); el.textContent=msg; el.classList.add
 async function api(path, opts={}) {
   const method = opts.method || "GET";
   const timeout = opts.timeout || (path.includes("/chat")||path.includes("/transcribe")||path.includes("/tts") ? 60000 : 25000);
-  const safeRetry = method==="GET" || /\/auth\/(login|reset-request|me)$/.test(path);
+  const safeRetry = method==="GET" || /\/auth\/(login|reset-request|me)$/.test(path) || path.includes("/api/chat");
   let lastErr = null;
   for (let attempt=0; attempt<(safeRetry?2:1); attempt++) {
     const ctrl = new AbortController();
@@ -373,6 +373,8 @@ function homeView() {
     <button class="tile" data-go="money"><span class="ic">${icon("money",21)}</span><b>Money</b><span>${S.settings.hideMoney?"Hidden":moneyFmt(income-expense)} tracked net</span></button>
     <button class="tile" data-go="documents"><span class="ic">${icon("doc",21)}</span><b>Documents</b><span>${S.documents.length} document${S.documents.length===1?"":"s"}</span></button>
   </div>
+  <h3 style="margin:22px 0 10px">All features</h3>
+  <div class="feature-grid">${MENU.flatMap(([,items])=>items).map(([i,v,t])=>`<button class="feature-tile" data-go="${v}"><span class="ic">${icon(i,20)}</span><b>${t}</b></button>`).join("")}</div>
   <h3 style="margin:22px 0 4px">Quick add</h3>
   <div class="row">
     <button class="btn small" data-quick="task">+ Task</button>
@@ -411,12 +413,14 @@ function chatView() {
     ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">
       ${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${esc(m.content)}
       ${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}
-      <div class="reactions">
-        ${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}${m.reactions?.[r]?" "+m.reactions[r]:""}</button>`).join("")}
+      ${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}
+      <button class="react-btn" data-react-toggle="${i}" aria-label="React">☺</button>
+      <div class="reactions" id="react-${i}" hidden>
+        ${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}
       </div>
     </div>`).join("")}
   </div>
-  <div id="attach-preview" class="row"></div>
+  ${window.__chatError?`<div class="error">${esc(window.__chatError)}<br><button class="btn small primary" data-chat-retry="1">Retry</button></div>`:""}<div id="attach-preview" class="row"></div>
   <form class="composer" id="chat-form">
     <button class="icon-btn" type="button" data-act="attach" aria-label="Upload">${icon("clip")}</button>
     <textarea id="chat-input" rows="1" placeholder="Message Scratch…"></textarea>
@@ -444,10 +448,10 @@ async function sendChat(text, mode="chat", targetList=null) {
     save(); if (view==="chat"||view==="story") render();
     return data.reply;
   } catch (e) {
-    const reply = "I could not reach my live brain just now. Your message is saved. Check connection and try again.";
-    S.chat.push({role:"assistant", content:reply, reactions:{}});
-    save(); if (view==="chat") render();
-    return reply;
+    window.__chatError = e.message || "Scratch could not answer. Tap Retry.";
+    window.__chatRetryText = text; window.__chatRetryMode = mode;
+    save(false); if (view==="chat"||view==="story") render();
+    return "";
   }
 }
 function storyView() {
@@ -963,6 +967,8 @@ function bind() {
     if (q==="task") go("work"); if (q==="goal") go("goals"); if (q==="money") go("money");
     if (q==="document") { S.documents.unshift({id:uid(),title:"Untitled document",type:"Blank document",body:"",at:new Date().toISOString()}); S.usage.documents++; save(); go("documents"); }
   });
+  $$("[data-react-toggle]").forEach(b=>b.onclick=()=>{ const el=document.getElementById("react-"+b.dataset.reactToggle); if(el) el.hidden=!el.hidden; });
+  $$("[data-chat-retry]").forEach(b=>b.onclick=async ()=>{ const t=window.__chatRetryText; window.__chatError=""; if(S.chat.length && S.chat[S.chat.length-1].role==="user" && S.chat[S.chat.length-1].content===t) S.chat.pop(); await sendChat(t, window.__chatRetryMode||"chat"); render(); });
   $$("[data-react]").forEach(b=>b.onclick=()=>{
     const [i,r]=b.dataset.react.split("|"); const m=S.chat[+i]; if(!m) return;
     m.reactions=m.reactions||{}; m.reactions[r]=(m.reactions[r]||0)+1; save(false); render();

@@ -62,7 +62,7 @@ var dbClient = &http.Client{Timeout: 12 * time.Second} /* cold Neon wake must fa
 // ---------- small helpers ----------
 
 func env(key, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+	if v := cleanEnvValue(os.Getenv(key)); v != "" {
 		return v
 	}
 	return fallback
@@ -683,48 +683,67 @@ func handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 
 // ---------- Gemini API ----------
 
-func geminiKey() string { return strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) }
+func cleanEnvValue(v string) string {
+    v = strings.TrimSpace(v)
+    for len(v) >= 2 && ((v[0]=='"' && v[len(v)-1]=='"') || (v[0]=='\'' && v[len(v)-1]=='\'')) {
+        v = strings.TrimSpace(v[1:len(v)-1])
+    }
+    return strings.TrimSpace(v)
+}
+func geminiKey() string { return cleanEnvValue(os.Getenv("GEMINI_API_KEY")) }
+var lastGeminiDiag = "unknown"
+func geminiModels() []string {
+    seen:=map[string]bool{}; var out []string
+    for _,m:=range []string{cleanEnvValue(os.Getenv("GEMINI_MODEL")), "gemini-3.5-flash-lite","gemini-3.5-flash","gemini-2.5-flash","gemini-2.5-flash-lite"} {
+        if m!="" && !seen[m] {seen[m]=true; out=append(out,m)}
+    }
+    return out
+}
 
 type geminiPart struct {
 	Text       string         `json:"text,omitempty"`
 	InlineData map[string]any `json:"inlineData,omitempty"`
 }
 
-func callGemini(ctx context.Context, model string, contents []map[string]any, generationConfig map[string]any, system string) (map[string]any, error) {
-	key := geminiKey()
-	if key == "" {
-		return nil, fmt.Errorf("GEMINI_API_KEY not set")
-	}
-	payload := map[string]any{"contents": contents}
-	if generationConfig != nil {
-		payload["generationConfig"] = generationConfig
-	}
-	if system != "" {
-		payload["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": system}}}
-	}
-	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, geminiBase+model+":generateContent", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", key)
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Gemini API %d: %s", resp.StatusCode, truncate(string(raw), 400))
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+func callGeminiOnce(ctx context.Context, model string, contents []map[string]any, generationConfig map[string]any, system string) (map[string]any, int, error) {
+    key := geminiKey()
+    if key == "" { return nil, 0, fmt.Errorf("GEMINI_API_KEY not set") }
+    payload := map[string]any{"contents": contents}
+    if generationConfig != nil { payload["generationConfig"] = generationConfig }
+    if system != "" { payload["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": system}}} }
+    body, _ := json.Marshal(payload)
+    req, err := http.NewRequestWithContext(ctx, http.MethodPost, geminiBase+model+":generateContent", bytes.NewReader(body))
+    if err != nil { return nil, 0, err }
+    req.Header.Set("Content-Type", "application/json")
+    req.Header.Set("x-goog-api-key", key)
+    resp, err := httpClient.Do(req)
+    if err != nil { lastGeminiDiag="network"; return nil, 0, err }
+    defer resp.Body.Close()
+    raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+    if resp.StatusCode >= 300 {
+        lastGeminiDiag = fmt.Sprintf("http_%d_%s", resp.StatusCode, model)
+        return nil, resp.StatusCode, fmt.Errorf("Gemini API %d", resp.StatusCode)
+    }
+    var out map[string]any
+    if err := json.Unmarshal(raw, &out); err != nil { lastGeminiDiag="bad_json"; return nil, resp.StatusCode, err }
+    lastGeminiDiag = "ok_" + model
+    return out, resp.StatusCode, nil
 }
-
+func callGemini(ctx context.Context, model string, contents []map[string]any, generationConfig map[string]any, system string) (map[string]any, error) {
+    models := []string{model}
+    if !strings.Contains(model, "tts") { models = geminiModels() }
+    var lastErr error
+    for _, m := range models {
+        for attempt:=0; attempt<2; attempt++ {
+            out, status, err := callGeminiOnce(ctx, m, contents, generationConfig, system)
+            if err == nil { return out, nil }
+            lastErr = err
+            if status==429 || status>=500 { continue }
+            break
+        }
+    }
+    return nil, lastErr
+}
 func geminiText(out map[string]any) string {
 	cands, _ := out["candidates"].([]any)
 	if len(cands) == 0 {
@@ -865,7 +884,7 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	out, err := callGemini(r.Context(), env("GEMINI_MODEL", defaultModel), contents,
 		map[string]any{"temperature": 0.7, "maxOutputTokens": 2048}, system)
 	if err != nil {
-		fail(w, 502, "ai_unavailable", "Scratch could not reach the Gemini API just now. Try again in a moment.")
+		fail(w, 502, "ai_unavailable", "Scratch brain could not answer ("+lastGeminiDiag+"). Tap Retry — if it repeats, check GEMINI_API_KEY / GEMINI_MODEL in Vercel.")
 		return
 	}
 	reply := geminiText(out)
@@ -1347,7 +1366,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "service": "scratch-public", "version": "1.0.0",
 		"time": time.Now().UTC().Format(time.RFC3339),
 		"config": map[string]any{
-			"geminiApi":     geminiKey() != "",
+			"geminiApi": geminiKey() != "", "aiDiag": lastGeminiDiag,
 			"database":      dbConfigured(),
 			"databaseReady": schemaReady,
 			"dbDiag":        getDbDiag(),
