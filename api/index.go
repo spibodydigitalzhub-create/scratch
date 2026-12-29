@@ -920,12 +920,26 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	case "document":
 		system += "\n\nDocument mode: produce a complete professional document. Mark missing facts as [add: ...]."
 	case "research":
-		system += "\n\nResearch mode: use Google Search grounding for current facts. Answer directly, cite what the sources support, and say plainly when sources do not settle a point. Today is " + time.Now().UTC().Format("2 January 2006") + " (UTC)."
+		system += "\n\nResearch mode: use Google Search grounding for current facts. Use the search tool before answering. Answer directly in the final reply, never say you are searching or checking, cite what the sources support, and say plainly when sources do not settle a point. Today is " + time.Now().UTC().Format("2 January 2006") + " (UTC)."
 	}
 	if in.Mode == "research" {
 		tools := []map[string]any{{"google_search": map[string]any{}}}
 		var fallbackReply string
+		// Grounding is most reliable on the 2.5 Flash family; try those
+		// first, then the normal configured fallback chain.
+		researchModels := []string{"gemini-2.5-flash", "gemini-2.5-flash-lite"}
 		for _, model := range geminiModels() {
+			seen := false
+			for _, existing := range researchModels {
+				if existing == model {
+					seen = true
+				}
+			}
+			if !seen {
+				researchModels = append(researchModels, model)
+			}
+		}
+		for _, model := range researchModels {
 			out, _, err := callGeminiOnceTools(r.Context(), model, contents,
 				map[string]any{"temperature": 0.4, "maxOutputTokens": 2048}, system, tools)
 			if err != nil {
@@ -947,15 +961,16 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		note := "Live search is unavailable right now, so this answer is from my knowledge, not live sources.\n\n"
-		if fallbackReply != "" {
-			writeJSON(w, 200, map[string]any{"ok": true, "provider": "gemini",
-				"research": true, "liveSearch": false, "reply": note + fallbackReply,
-				"sources": []map[string]any{}, "emotion": detectEmotion(last)})
-			return
-		}
+		fallbackSystem := system + "\n\nLive search did not return sources for this request. Answer usefully from knowledge only. Do not claim the information is latest or current, do not say you are searching or checking, and plainly mark any time-sensitive detail you cannot verify."
 		out, err := callGemini(r.Context(), env("GEMINI_MODEL", defaultModel), contents,
-			map[string]any{"temperature": 0.7, "maxOutputTokens": 2048}, system)
+			map[string]any{"temperature": 0.7, "maxOutputTokens": 2048}, fallbackSystem)
 		if err != nil {
+			if fallbackReply != "" {
+				writeJSON(w, 200, map[string]any{"ok": true, "provider": "gemini",
+					"research": true, "liveSearch": false, "reply": note + fallbackReply,
+					"sources": []map[string]any{}, "emotion": detectEmotion(last)})
+				return
+			}
 			fail(w, 502, "ai_unavailable", "Scratch brain could not answer ("+lastGeminiDiag+"). Tap Retry.")
 			return
 		}
