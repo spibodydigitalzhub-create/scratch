@@ -1,6 +1,6 @@
 /* Scratch PWA service worker.
    Offline app shell only. API, auth and private data are NEVER cached. */
-const VERSION = "v4";
+const VERSION = "v5"; /* redesign + login fix: force fresh shell */
 const CACHE = "scratch-public-" + VERSION;
 const SHELL = [
   "/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest",
@@ -32,7 +32,7 @@ self.addEventListener("message", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   /* Never cache API, auth, uploads or any non-GET: private data stays live. */
-  if (url.pathname.startsWith("/api/") || e.request.method !== "GET") return;
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/") || e.request.method !== "GET") return; /* API/auth: network only, never intercepted or cached */
   if (url.origin !== self.location.origin) return;
 
   /* Page navigations: network first, offline shell fallback. */

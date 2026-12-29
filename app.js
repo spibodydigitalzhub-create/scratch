@@ -22,7 +22,10 @@ const ICONS = {
   check:"M4 12l5 5L20 6", sun:"M12 17a5 5 0 1 0-5-5 5 5 0 0 0 5 5M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
   back:"M15 5l-7 7 7 7", send:"M4 12l16-8-5 16-3-6z", clip:"M8 12l7-7a4 4 0 0 1 6 6l-9 9a6 6 0 0 1-8-8l8-8",
   mic:"M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3m-7 9a7 7 0 0 0 14 0M12 19v3",
-  brief:"M5 5h14v14H5zM9 2h6v5H9z"
+  brief:"M5 5h14v14H5zM9 2h6v5H9z",
+  eye:"M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6m10 3a3 3 0 1 0-3-3 3 3 0 0 0 3 3",
+  chev:"M9 5l7 7-7 7", bolt:"M13 2L4 14h6l-1 8 9-12h-6z",
+  lock:"M6 11h12v10H6zM9 11V8a3 3 0 0 1 6 0v3"
 };
 const icon = (name, size=20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]||ICONS.home}"/></svg>`;
 
@@ -84,9 +87,13 @@ let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch {}
 let view = "landing", viewStack = [], pendingAttachments = [], callState = null, browserPoll = null;
 
+let syncTimer=null, syncBusy=false;
 function save(sync=true) {
   localStorage.setItem(LS_KEY, JSON.stringify(S));
-  if (sync && S.user && !S.localMode) syncData().catch(()=>{});
+  if (sync && S.user && !S.localMode) { /* debounce: one sync, not a storm */
+    clearTimeout(syncTimer);
+    syncTimer=setTimeout(()=>{ if(!syncBusy){syncBusy=true; syncData().catch(()=>{}).finally(()=>syncBusy=false);} }, 2500);
+  }
 }
 async function syncData() {
   const payload = {profile:{person:S.person,personName:S.personName,theme:S.theme}, chat:S.chat.slice(-100),
@@ -102,11 +109,32 @@ function applyTheme() {
 }
 function toast(msg) { const el=$("#toast"); el.textContent=msg; el.classList.add("show"); setTimeout(()=>el.classList.remove("show"), 3200); }
 async function api(path, opts={}) {
-  const res = await fetch(path, {method:opts.method||"GET", credentials:"same-origin",
-    headers:{"Content-Type":"application/json"}, body: opts.body ? JSON.stringify(opts.body) : undefined});
-  const data = await res.json().catch(()=>({ok:false,message:"Server returned no readable reply."}));
-  if (!res.ok && !opts.allowError) throw new Error(data.message || "Request failed.");
-  return data;
+  const method = opts.method || "GET";
+  const timeout = opts.timeout || (path.includes("/chat")||path.includes("/transcribe")||path.includes("/tts") ? 60000 : 25000);
+  const safeRetry = method==="GET" || /\/auth\/(login|reset-request|me)$/.test(path);
+  let lastErr = null;
+  for (let attempt=0; attempt<(safeRetry?2:1); attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(()=>ctrl.abort(), timeout);
+    try {
+      const res = await fetch(path, {method, credentials:"same-origin", signal:ctrl.signal,
+        headers:{"Content-Type":"application/json"}, body: opts.body ? JSON.stringify(opts.body) : undefined});
+      clearTimeout(timer);
+      const data = await res.json().catch(()=>({ok:false,message:"Scratch server sent an unreadable reply. Try again."}));
+      if (!res.ok && !opts.allowError) throw new Error(data.message || "Request failed. Try again.");
+      return data;
+    } catch (e) {
+      clearTimeout(timer);
+      if (e.name === "AbortError") lastErr = new Error("Scratch is taking long to wake up. Check your connection and tap Retry.");
+      else if (e instanceof TypeError) lastErr = new Error(navigator.onLine===false
+        ? "You are offline. Check your internet and tap Retry."
+        : "Could not reach Scratch. The server may be waking up — tap Retry.");
+      else throw e;
+      if (attempt===0 && safeRetry) await new Promise(r=>setTimeout(r,1500));
+    }
+  }
+  if (opts.allowError) return {ok:false, message:lastErr.message};
+  throw lastErr;
 }
 function go(next, push=true) {
   if (push && view !== next) viewStack.push(view);
@@ -192,13 +220,17 @@ function landing() {
       <h1>Built from scratch.<br><span class="accent">Working while you sleep.</span></h1>
       <p class="lead">Scratch is a person-like AI who talks with you, remembers your life, creates documents, tracks goals and money, checks your accounts and browses the web for you — and always asks before sending, posting or submitting anything.</p>
       <div class="hero-cta">
-        <button class="btn primary" data-act="register">Create free account</button>
-        <button class="btn" data-act="local">Try on this device</button>
+        <button class="btn primary big" data-act="register">Create free account ${icon("chev",17)}</button>
+        <button class="btn big" data-act="local">Try on this device</button>
       </div>
       ${installCard()}
-      <div class="trust"><span class="chip">Voice call</span><span class="chip">Cloud browser</span><span class="chip">Documents</span><span class="chip">Goals + money</span><span class="chip">Your approval first</span></div>
+      <div class="trust">${[["call","Voice call"],["globe","Cloud browser"],["doc","Documents"],["goal","Goals + money"],["shield","Your approval first"]].map(([i,t])=>`<span class="chip">${icon(i,15)}${t}</span>`).join("")}</div>
+      <div class="hero-proof"><div><b>24/7</b><span>Works while you sleep</span></div><div><b>1</b><span>Second self, every part of life</span></div><div><b>100%</b><span>Approval before action</span></div></div>
     </div>
-    <div class="card person-stage">
+    <div class="card person-stage hero-card">
+      <span class="float-chip fc1">${icon("call",15)} Voice call ready</span>
+      <span class="float-chip fc2">${icon("check",15)} Approval first</span>
+      <span class="float-chip fc3">${icon("globe",15)} Browser working</span>
       <div class="aura">${personSVG(S.person, S.emotion)}</div>
       <div><h3>${esc(S.personName)} is here with you</h3><p class="muted" style="margin:0">Knows when you are sad. Celebrates when you are happy. Works when you rest.</p></div>
       <div class="row">${Object.entries(PEOPLE).map(([k,v])=>`<button class="btn small ${S.person===k?"primary":""}" data-person="${k}">${v.label}</button>`).join("")}</div>
@@ -213,46 +245,58 @@ function landing() {
          ["goal","Goals + money","Milestones, budgets, savings and honest progress from your real entries."],
          ["link","Connected accounts","Gmail, calendar, Drive, social and work accounts — read with permission, draft for approval."],
          ["shield","Private by design","Export or delete your data anytime. No passwords in chat. Honest AI, always."]]
-        .map(([i,t,d])=>`<article class="card"><div style="color:var(--orange)">${icon(i,28)}</div><h3 style="margin-top:12px">${t}</h3><p class="muted">${d}</p></article>`).join("")}
+        .map(([i,t,d])=>`<article class="card feature-card"><div class="fic">${icon(i,26)}</div><h3>${t}</h3><p class="muted">${d}</p></article>`).join("")}
     </div>
   </section>
   <section class="section" id="pricing"><h2>Simple pricing in dollars</h2>
     <div class="grid grid2" style="margin-top:20px">
-      <article class="card"><h3>Free</h3><div class="price">$0<span> / month</span></div>
+      <article class="card price-card"><h3>Free</h3><div class="price">$0<span> / month</span></div>
         <ul class="ticks"><li>Chat and story with Scratch</li><li>Goals, money and documents on your device</li><li>Person, voice and theme choices</li><li>Privacy export and delete</li></ul>
         <button class="btn" data-act="register">Start free</button></article>
-      <article class="card" style="border-color:var(--orange)"><div class="eyebrow">Pro</div><div class="price">$9<span> / month</span></div>
+      <article class="card price-card pro"><span class="pop">MOST POWERFUL</span><div class="eyebrow">Pro</div><div class="price">$9<span> / month</span></div>
         <ul class="ticks"><li>Everything in Free</li><li>More voice call and browser tasks</li><li>Connected accounts and approvals</li><li>Cloud sync across devices</li><li>Priority speed</li></ul>
         <button class="btn primary" data-act="register">Start with Pro</button>
         <p class="muted small">Yearly $90. Payments open when checkout is live; no charge until then.</p></article>
     </div>
   </section>
-  <section class="section"><div class="card"><h2>Honest AI. Owner in control.</h2>
-    <p class="muted">Scratch is an AI second self, not a human and not you. It never sends, posts, submits, buys or deletes without your exact approval. Read our <a href="#" data-act="privacy-page">Privacy Policy</a> and <a href="#" data-act="terms-page">Terms</a>.</p></div>
+  <section class="section"><div class="card cta-band"><h2>Honest AI. Owner in control.</h2>
+    <p class="muted" style="max-width:640px;margin:0 auto">Scratch is an AI second self, not a human and not you. It never sends, posts, submits, buys or deletes without your exact approval.</p>
+    <div class="hero-cta" style="justify-content:center;position:relative;z-index:1"><button class="btn primary big" data-act="register">Build your second self</button></div>
+    <p class="muted small" style="margin-top:16px">Read our <a href="#" data-act="privacy-page">Privacy Policy</a> and <a href="#" data-act="terms-page">Terms</a>.</p></div>
   </section></main>
   <footer class="footer"><div class="wrap row between"><span class="row">${logoSVG(28)} Scratch, by Spibody Digitalz Hub</span><span>Aedificans ex nihilo — building from scratch.</span></div></footer>`;
 }
 function authView(mode) {
   const isReg = mode==="register", isReset = mode==="reset", isConfirm = mode==="reset-confirm";
   const title = isReg ? "Create your Scratch" : isReset ? "Reset password" : isConfirm ? "Set new password" : "Welcome back";
-  return `${topbar()}<main class="wrap"><div class="card form-card">
-    <button class="btn ghost small" data-act="back">${icon("back",16)} Back</button>
-    <div class="person-stage" style="margin-top:10px">${logoSVG(64)}<div class="aura" style="width:150px">${personSVG(S.person,"calm")}</div>
-    <h2>${title}</h2><p class="muted" style="margin:0">${isReg?"Your second self starts here. Free forever plan available.":"Scratch kept your place."}</p></div>
-    <div id="auth-error"></div>
-    <form id="auth-form" data-mode="${mode}">
+  const sub = isReg ? "Your second self starts here. Free plan, no card needed."
+    : isReset ? "We will email you a secure reset link."
+    : isConfirm ? "Choose a strong new password."
+    : "Scratch kept your place. Log in and continue.";
+  return `${topbar()}<main class="wrap"><div class="auth-wrap"><div class="card form-card">
+    <button class="btn ghost small" data-act="back" style="position:relative;z-index:1">${icon("back",16)} Back</button>
+    <div class="auth-head">
+      <div class="aura">${personSVG(S.person,"calm")}</div>
+      <h2>${title}</h2><p class="muted" style="margin:0">${sub}</p>
+    </div>
+    <div id="auth-error" style="position:relative;z-index:1"></div>
+    <form id="auth-form" data-mode="${mode}" style="position:relative;z-index:1">
       ${isReg?`<label class="field">Your name<input class="input" name="name" autocomplete="name" required minlength="2" placeholder="What should Scratch call you?"></label>`:""}
       ${!isConfirm?`<label class="field">Email<input class="input" name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>`:""}
-      ${!isReset?`<label class="field">${isConfirm?"New password":"Password"}<input class="input" name="password" type="password" autocomplete="${isReg||isConfirm?"new-password":"current-password"}" required ${isReg||isConfirm?`minlength="8" placeholder="At least 8 characters"`:`placeholder="Your password"`}>${isReg||isConfirm?`<span class="muted small">At least 8 characters. Longer is stronger.</span>`:""}</label>`:""}
-      <button class="btn primary" style="width:100%" type="submit">${isReg?"Create account":isReset?"Send reset link":isConfirm?"Update password":"Log in"}</button>
+      ${!isReset?`<label class="field">${isConfirm?"New password":"Password"}
+        <span class="pw-wrap"><input class="input" name="password" type="password" autocomplete="${isReg||isConfirm?"new-password":"current-password"}" required ${isReg||isConfirm?`minlength="8" placeholder="At least 8 characters"`:`placeholder="Your password"`}>
+        <button class="pw-eye" type="button" data-act="pw-eye" aria-label="Show or hide password">${icon("eye",20)}</button></span>
+        ${isReg||isConfirm?`<span class="muted small">At least 8 characters. Longer is stronger.</span>`:""}</label>`:""}
+      <button class="btn primary big" style="width:100%" type="submit" id="auth-submit">${icon("lock",17)} ${isReg?"Create account":isReset?"Send reset link":isConfirm?"Update password":"Log in"}</button>
     </form>
-    <p class="muted small" style="text-align:center">
+    <p class="muted small" style="text-align:center;position:relative;z-index:1">
       ${isReg?`Already have an account? <a href="#" data-act="login">Log in</a>`:`New here? <a href="#" data-act="register">Create account</a>`}
       ${mode==="login"?` · <a href="#" data-act="reset">Forgot password?</a>`:""}
     </p>
+    <div class="divider">or</div>
     <button class="btn ghost" style="width:100%" data-act="local">Continue on this device without account</button>
-    <p class="muted small">Device mode keeps data only in this browser. Account mode syncs privately to your Scratch account.</p>
-  </div></main>`;
+    <p class="muted small" style="text-align:center">Device mode keeps data only in this browser. Account mode syncs privately to your Scratch account.</p>
+  </div></div></main>`;
 }
 function legalView(kind) {
   const privacy = kind==="privacy-page";
@@ -307,26 +351,27 @@ function homeView() {
   const income = S.money.filter(m=>m.type==="income").reduce((a,m)=>a+ +m.amount,0);
   const expense = S.money.filter(m=>m.type==="expense").reduce((a,m)=>a+ +m.amount,0);
   return shell(`
-  <section class="card" style="margin-top:16px">
-    <div class="row">
-      <div class="aura" style="width:112px;flex:none">${personSVG(S.person,S.emotion)}</div>
+  <section class="card home-hero">
+    <div class="row" style="position:relative;z-index:1">
+      <div class="aura">${personSVG(S.person,S.emotion)}</div>
       <div style="flex:1;min-width:180px">
         <div class="eyebrow">${S.localMode?"Device mode":esc(S.user?.plan||"free")+" plan"}</div>
         <h2 style="font-size:26px">${esc(greeting())}</h2>
-        <p class="muted" style="margin:0">${esc(S.personName)} is ${S.emotion==="sad"?"concerned for you":S.emotion==="happy"?"happy with you":"here with you"}. Next best step: <b style="color:var(--text)">${esc(next)}</b></p>
+        <p class="muted" style="margin:0">${esc(S.personName)} is ${S.emotion==="sad"?"concerned for you":S.emotion==="happy"?"happy with you":"here with you"}, working for you around the clock.</p>
       </div>
     </div>
-    <div class="row" style="margin-top:16px">
+    <div class="next-step">${icon("bolt",20)}<span><b>Next best step</b><br><span class="muted">${esc(next)}</span></span></div>
+    <div class="row" style="margin-top:16px;position:relative;z-index:1">
       <button class="btn primary" data-go="call">${icon("call",17)} Call Scratch</button>
       <button class="btn" data-go="chat">${icon("chat",17)} Chat</button>
       <button class="btn" data-go="browser">${icon("globe",17)} Browser task</button>
     </div>
   </section>
-  <div class="grid grid2" style="margin-top:14px">
-    <button class="menu-row" data-go="brief"><span class="ic">${icon("brief")}</span><span><b>Today</b><span>${openWork.length} open work · ${waiting} approvals</span></span></button>
-    <button class="menu-row" data-go="goals"><span class="ic">${icon("goal")}</span><span><b>Goals</b><span>${S.goals.length} goal${S.goals.length===1?"":"s"} tracked</span></span></button>
-    <button class="menu-row" data-go="money"><span class="ic">${icon("money")}</span><span><b>Money</b><span>${S.settings.hideMoney?"Hidden":moneyFmt(income-expense)} tracked net</span></span></button>
-    <button class="menu-row" data-go="documents"><span class="ic">${icon("doc")}</span><span><b>Documents</b><span>${S.documents.length} document${S.documents.length===1?"":"s"}</span></span></button>
+  <div class="tiles">
+    <button class="tile" data-go="brief"><span class="ic">${icon("brief",21)}</span><b>Today</b><span>${openWork.length} open work · ${waiting} approvals</span></button>
+    <button class="tile" data-go="goals"><span class="ic">${icon("goal",21)}</span><b>Goals</b><span>${S.goals.length} goal${S.goals.length===1?"":"s"} tracked</span></button>
+    <button class="tile" data-go="money"><span class="ic">${icon("money",21)}</span><b>Money</b><span>${S.settings.hideMoney?"Hidden":moneyFmt(income-expense)} tracked net</span></button>
+    <button class="tile" data-go="documents"><span class="ic">${icon("doc",21)}</span><b>Documents</b><span>${S.documents.length} document${S.documents.length===1?"":"s"}</span></button>
   </div>
   <h3 style="margin:22px 0 4px">Quick add</h3>
   <div class="row">
@@ -341,7 +386,7 @@ function menuView() {
   <label class="field">Search features<input class="input" id="menu-search" placeholder="Try money, browser, privacy…"></label>
   <div id="menu-list">${MENU.map(([group,items])=>`
     <div class="menu-group">${group}</div>
-    ${items.map(([i,v,t,d])=>`<button class="menu-row" data-go="${v}" data-search="${esc((t+" "+d+" "+group).toLowerCase())}"><span class="ic">${icon(i)}</span><span><b>${t}</b><span>${d}</span></span><span class="spacer"></span>${v==="approvals"&&S.approvals.some(a=>a.status==="waiting")?`<span class="badge" style="position:static">${S.approvals.filter(a=>a.status==="waiting").length}</span>`:""}</button>`).join("")}
+    ${items.map(([i,v,t,d])=>`<button class="menu-row" data-go="${v}" data-search="${esc((t+" "+d+" "+group).toLowerCase())}"><span class="ic">${icon(i)}</span><span><b>${t}</b><span>${d}</span></span><span class="spacer"></span><span class="chev">${icon("chev",18)}</span>${v==="approvals"&&S.approvals.some(a=>a.status==="waiting")?`<span class="badge" style="position:static">${S.approvals.filter(a=>a.status==="waiting").length}</span>`:""}</button>`).join("")}
   `).join("")}</div>`);
 }
 function profileView() {
@@ -364,7 +409,7 @@ function chatView() {
   return shell(`
   <div class="chat-list" id="chat-list">
     ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">
-      ${esc(m.content)}
+      ${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${esc(m.content)}
       ${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}
       <div class="reactions">
         ${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}${m.reactions?.[r]?" "+m.reactions[r]:""}</button>`).join("")}
@@ -586,7 +631,7 @@ function moneyView() {
   const hide = S.settings.hideMoney;
   const show = n => hide ? "••••" : moneyFmt(n);
   return shell(`
-  <div class="grid grid3" style="margin-top:16px">
+  <div class="stat-grid">
     <div class="card"><div class="eyebrow">Tracked net</div><div class="price" style="font-size:30px">${show(income-expense)}</div><p class="muted small">Not a bank balance</p></div>
     <div class="card"><div class="eyebrow">Income</div><div class="price" style="font-size:30px">${show(income)}</div></div>
     <div class="card"><div class="eyebrow">Expenses</div><div class="price" style="font-size:30px">${show(expense)}</div></div>
@@ -754,7 +799,7 @@ function billingView() {
   <div class="grid grid2" style="margin-top:14px">
     <article class="card"><h3>Free</h3><div class="price">$0<span> / month</span></div>
       <ul class="ticks"><li>Chat, story, goals, money</li><li>Documents on device</li><li>Privacy controls</li></ul></article>
-    <article class="card" style="border-color:var(--orange)"><div class="eyebrow">Pro</div><div class="price">$9<span> / month</span></div>
+    <article class="card price-card pro"><span class="pop">PRO</span><div class="eyebrow">Pro</div><div class="price">$9<span> / month</span></div>
       <ul class="ticks"><li>More voice + browser tasks</li><li>Connected accounts</li><li>Cloud sync + priority speed</li></ul>
       <button class="btn primary" data-act="upgrade" ${plan==="pro"?"disabled":""}>${plan==="pro"?"Pro active":"Upgrade to Pro — $9"}</button>
       <p class="muted small">Yearly $90. Checkout opens through Paystack when payments are live. No card details in Scratch.</p></article>
@@ -872,6 +917,7 @@ function bind() {
         <li>Tap <b>Add</b>. Scratch opens full-screen from its logo.</li>
       </ol>
       <button class="btn primary" style="width:100%" onclick="document.querySelector('#modal-root').innerHTML=''">Understood</button>`);
+    if (act==="pw-eye") { const inp=b.closest(".pw-wrap")?.querySelector("input"); if(inp) inp.type = inp.type==="password" ? "text" : "password"; }
     if (act==="attach") $("#file-picker").click();
     if (act==="call-start") startCall();
     if (act==="call-talk") {
@@ -953,11 +999,22 @@ function bind() {
       token:new URLSearchParams(location.search).get("reset")||""};
     const path = mode==="register"?"/api/auth/register":mode==="login"?"/api/auth/login":
       mode==="reset"?"/api/auth/reset-request":"/api/auth/reset-confirm";
+    const btn=$("#auth-submit"), original=btn.innerHTML;
+    btn.disabled=true; btn.innerHTML=`<span class="spin"></span> ${mode==="login"?"Logging in…":"Working…"}`;
+    const wake=setTimeout(()=>{ if(btn.disabled) btn.innerHTML=`<span class="spin"></span> Waking Scratch…`; }, 4000);
+    $("#auth-error").innerHTML="";
     try {
       const data = await api(path,{method:"POST",body});
+      clearTimeout(wake);
       if (data.user) { S.user=data.user; S.localMode=false; save(false); history.replaceState({},"","/"); go(consumePendingGo(),false); toast("Welcome to Scratch"); }
-      else { $("#auth-error").innerHTML=`<div class="notice">${esc(data.message||"Done.")}</div>`; if(mode==="reset-confirm") setTimeout(()=>go("login"),900); }
-    } catch (err) { $("#auth-error").innerHTML=`<div class="error">${esc(err.message)}</div>`; }
+      else { btn.disabled=false; btn.innerHTML=original;
+        $("#auth-error").innerHTML=`<div class="notice">${esc(data.message||"Done.")}</div>`;
+        if(mode==="reset-confirm") setTimeout(()=>go("login"),900); }
+    } catch (err) {
+      clearTimeout(wake); btn.disabled=false; btn.innerHTML=original;
+      $("#auth-error").innerHTML=`<div class="error">${esc(err.message)}<br><button class="btn small" type="button" id="auth-retry">Retry</button></div>`;
+      $("#auth-retry").onclick=()=>auth.requestSubmit();
+    }
   };
   const chatForm=$("#chat-form");
   if (chatForm) chatForm.onsubmit=async e=>{
