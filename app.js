@@ -57,78 +57,16 @@ addEventListener("error", (e) => {
 }, true);
 
 const PEOPLE = {
-  woman:{label:"Amara · warm & sharp",trait:"Warm, organised, notices feelings early", skin:"#8a5636", skinLight:"#a9714a", skinShadow:"#6e4025", hair:"#17100b", hairLight:"#3a2618", cloth:"#23232c", style:"waves"},
-  man:{label:"Kwame · calm & direct",trait:"Calm, practical, gets things done", skin:"#7c4c2c", skinLight:"#99643c", skinShadow:"#5f3820", hair:"#100b08", hairLight:"#2c1e13", cloth:"#1b1b22", style:"crop"},
-  neutral:{label:"Noa · curious & gentle",trait:"Curious, gentle, creative thinker", skin:"#96633e", skinLight:"#b38055", skinShadow:"#774a2a", hair:"#20140d", hairLight:"#45301d", cloth:"#2a2a33", style:"curls"}
+  woman:{label:"Amara · warm & sharp",trait:"Warm, organised, notices feelings early", skin:"#8a5636", skinLight:"#a9714a", skinShadow:"#6e4025", hair:"#17100b", hairLight:"#3a2618", cloth:"#23232c", style:"waves", img:"assets/people/amara.webp"},
+  man:{label:"Kwame · calm & direct",trait:"Calm, practical, gets things done", skin:"#7c4c2c", skinLight:"#99643c", skinShadow:"#5f3820", hair:"#100b08", hairLight:"#2c1e13", cloth:"#1b1b22", style:"crop", img:"assets/people/kwame.webp"},
+  neutral:{label:"Noa · curious & gentle",trait:"Curious, gentle, creative thinker", skin:"#96633e", skinLight:"#b38055", skinShadow:"#774a2a", hair:"#20140d", hairLight:"#45301d", cloth:"#2a2a33", style:"curls", img:"assets/people/noa.webp"}
 };
 /* Serious, elegant illustrated presence — refined portrait, calm premium
    lighting, subtle breathing/blink/mouth. Never childish cartoon. */
 function personSVG(kind="woman", emotion="calm", speaking=false, cls="person") {
   const p = PEOPLE[kind] || PEOPLE.woman;
-  const id = kind + (speaking ? "-s" : "");
-  const mouth = emotion==="happy" ? "M94 146 Q110 158 126 146" : emotion==="sad" ? "M96 154 Q110 145 124 154" : "M97 149 Q110 155 123 149";
-  const browY = emotion==="sad" ? 96 : emotion==="happy" ? 90 : 93;
-  const hairBack = p.style==="waves"
-    ? `<path d="M52 210 C44 130 48 66 74 38 C92 19 128 19 146 38 C172 66 176 130 168 210 L138 210 C146 160 148 118 142 88 C136 58 124 46 110 46 C96 46 84 58 78 88 C72 118 74 160 82 210Z" fill="url(#hair-${id})"/>`
-    : p.style==="curls"
-    ? `<circle cx="66" cy="76" r="27" fill="url(#hair-${id})"/><circle cx="88" cy="48" r="30" fill="url(#hair-${id})"/><circle cx="122" cy="42" r="31" fill="url(#hair-${id})"/><circle cx="150" cy="66" r="27" fill="url(#hair-${id})"/><circle cx="158" cy="98" r="20" fill="url(#hair-${id})"/><circle cx="62" cy="104" r="20" fill="url(#hair-${id})"/>`
-    : "";
-  const hairTop = p.style==="waves"
-    ? `<path d="M66 92 C64 46 84 28 110 28 C136 28 156 46 154 92 C148 60 134 44 112 43 C88 42 72 60 66 92Z" fill="url(#hair-${id})"/>
-       <path d="M78 52 C90 38 108 34 122 40" stroke="${p.hairLight}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8"/>`
-    : p.style==="curls"
-    ? `<path d="M64 84 C70 48 88 34 110 34 C132 34 150 48 156 84 C144 58 128 48 110 48 C92 48 76 58 64 84Z" fill="url(#hair-${id})"/>`
-    : `<path d="M64 88 C66 42 86 26 110 26 C134 26 154 42 156 88 C150 56 134 44 110 44 C86 44 70 56 64 88Z" fill="url(#hair-${id})"/>
-       <path d="M74 50 C88 36 112 32 130 40" stroke="${p.hairLight}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".75"/>`;
-  const beard = p.style==="crop"
-    ? `<path d="M76 128 C80 162 94 176 110 176 C126 176 140 162 144 128 C138 152 126 162 110 162 C94 162 82 152 76 128Z" fill="${p.hair}" opacity=".88"/>` : "";
-  const earrings = p.style==="waves"
-    ? `<circle cx="61" cy="128" r="4" fill="#e8b25a"/><circle cx="159" cy="128" r="4" fill="#e8b25a"/>` : "";
-  return `<svg class="${cls} ${speaking?"speaking":""}" viewBox="0 0 220 220" role="img" aria-label="Scratch person">
-    <defs>
-      <radialGradient id="bg-${id}" cx="50%" cy="32%" r="75%">
-        <stop offset="0%" stop-color="#f26d0d" stop-opacity=".28"/><stop offset="62%" stop-color="#f26d0d" stop-opacity=".07"/><stop offset="100%" stop-color="#f26d0d" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="skin-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${p.skinLight}"/><stop offset="58%" stop-color="${p.skin}"/><stop offset="100%" stop-color="${p.skinShadow}"/>
-      </linearGradient>
-      <linearGradient id="hair-${id}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="${p.hairLight}"/><stop offset="55%" stop-color="${p.hair}"/><stop offset="100%" stop-color="#0a0605"/>
-      </linearGradient>
-      <linearGradient id="cloth-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${p.cloth}"/><stop offset="100%" stop-color="#101016"/>
-      </linearGradient>
-    </defs>
-    <circle cx="110" cy="110" r="108" fill="url(#bg-${id})"/>
-    ${hairBack}
-    <path d="M28 220 C36 184 68 168 110 168 C152 168 184 184 192 220Z" fill="url(#cloth-${id})"/>
-    <path d="M84 172 L110 212 L136 172 L122 164 L110 184 L98 164Z" fill="#f4f1ec"/>
-    <path d="M84 172 L98 164 L110 184 L96 220 L70 220 C74 198 78 184 84 172Z" fill="#15151c"/>
-    <path d="M136 172 L122 164 L110 184 L124 220 L150 220 C146 198 142 184 136 172Z" fill="#15151c"/>
-    <rect x="97" y="142" width="26" height="36" rx="11" fill="${p.skinShadow}"/>
-    <ellipse cx="61" cy="112" rx="9" ry="14" fill="url(#skin-${id})"/>
-    <ellipse cx="159" cy="112" rx="9" ry="14" fill="url(#skin-${id})"/>
-    <path d="M110 34 C142 34 158 62 156 104 C154 142 136 172 110 172 C84 172 66 142 64 104 C62 62 78 34 110 34Z" fill="url(#skin-${id})"/>
-    <ellipse cx="86" cy="128" rx="15" ry="10" fill="#ffffff" opacity=".07"/>
-    <ellipse cx="134" cy="128" rx="15" ry="10" fill="#ffffff" opacity=".07"/>
-    ${beard}
-    ${hairTop}
-    <path d="M74 ${browY} Q87 ${browY-6} 100 ${browY-1}" stroke="#241408" stroke-width="4.5" fill="none" stroke-linecap="round"/>
-    <path d="M120 ${browY-1} Q133 ${browY-6} 146 ${browY}" stroke="#241408" stroke-width="4.5" fill="none" stroke-linecap="round"/>
-    <path d="M76 108 Q87 100 99 108 Q87 114 76 108Z" fill="#fff"/>
-    <path d="M121 108 Q133 100 144 108 Q133 114 121 108Z" fill="#fff"/>
-    <circle cx="88" cy="107" r="5.2" fill="#3a2110"/><circle cx="132" cy="107" r="5.2" fill="#3a2110"/>
-    <circle cx="88" cy="107" r="2.4" fill="#0d0704"/><circle cx="132" cy="107" r="2.4" fill="#0d0704"/>
-    <circle cx="90" cy="105" r="1.5" fill="#fff"/><circle cx="134" cy="105" r="1.5" fill="#fff"/>
-    <path d="M76 108 Q87 99 99 108" stroke="#1d1007" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <path d="M121 108 Q133 99 144 108" stroke="#1d1007" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <ellipse class="lid" cx="88" cy="107" rx="12" ry="8" fill="${p.skin}"/>
-    <ellipse class="lid" cx="132" cy="107" rx="12" ry="8" fill="${p.skin}"/>
-    <path d="M110 112 C107 124 105 131 108 136 C110 139 114 139 116 137" stroke="${p.skinShadow}" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-    <path class="mouth" d="${mouth}" stroke="#5a2d1c" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <path d="M98 145 Q110 141 122 145" stroke="#8a4a30" stroke-width="3" fill="none" stroke-linecap="round" opacity=".65"/>
-    ${earrings}
-  </svg>`;
+  const name = p.label.split(" ·")[0];
+  return `<img class="${cls} person-photo ${speaking?"speaking":""} emotion-${emotion}" src="${p.img}" alt="${name}, AI companion portrait" loading="lazy" decoding="async" width="640" height="640">`;
 }
 /* ---------- state ---------- */
 const LS_KEY = "scratch_public_v1";
@@ -488,7 +426,34 @@ function reminderActions(r, i) {
   acts.push({label:"Cancel reminder",reminderCancel:r.id});
   return acts;
 }
-let reminderTimer=null;
+let reminderTimer=null, reminderExactTimer=null;
+async function showReminderNotification(r) {
+  if (typeof Notification==="undefined" || Notification.permission!=="granted") return;
+  const opts={body:r.title, tag:"scratch-reminder-"+r.id, renotify:true,
+    icon:"/assets/icons/icon-192.png", badge:"/assets/icons/favicon-32.png",
+    data:{reminderId:r.id, url:"/?go=chat"},
+    actions:[{action:"done",title:"Done"},{action:"snooze",title:"Snooze 1 hour"}]};
+  try {
+    const reg = ("serviceWorker" in navigator) ? await navigator.serviceWorker.ready : null;
+    if (reg && reg.showNotification) { await reg.showNotification("Scratch reminder", opts); return; }
+  } catch {}
+  try { new Notification("Scratch reminder",{body:r.title,tag:opts.tag}); } catch {}
+}
+function scheduleNextReminder() {
+  clearTimeout(reminderExactTimer);
+  const next=activeReminders().find(r=>r.status==="active" && !r.notifiedAt);
+  if (!next) return;
+  const wait=Math.min(Math.max(new Date(next.dueAt).getTime()-Date.now(),0), 2147483647);
+  reminderExactTimer=setTimeout(()=>{ checkDueReminders(); scheduleNextReminder(); }, wait);
+}
+function applyReminderAction(id, action) {
+  const r=(S.reminders||[]).find(x=>x.id===id); if(!r) return;
+  if (action==="done") r.status="done";
+  else if (action==="snooze") { r.status="active"; r.notifiedAt=""; r.dueAt=new Date(Date.now()+3600000).toISOString(); }
+  else return;
+  save(); scheduleNextReminder(); render();
+  toast(action==="done" ? "Reminder done" : "Snoozed 1 hour");
+}
 function checkDueReminders() {
   if (!(S.user||S.localMode)) return;
   const now=Date.now(); let changed=false;
@@ -501,20 +466,18 @@ function checkDueReminders() {
                  {label:"Snooze 1 hour",reminderSnooze:r.id},
                  {label:"Show reminders",prompt:"Show my reminders"}]});
       toast("Reminder due: "+r.title);
-      try {
-        if (typeof Notification!=="undefined" && Notification.permission==="granted")
-          new Notification("Scratch reminder",{body:r.title});
-      } catch {}
+      showReminderNotification(r);
     }
   }
-  if (changed) { save(); if (view==="chat") render(); }
+  if (changed) { save(); if (["chat","brief","work"].includes(view)) render(); }
+  scheduleNextReminder();
 }
 async function enableReminderNotifications() {
   if (typeof Notification==="undefined") { toast("Notifications are not supported in this browser"); return; }
   try {
     const p=await Notification.requestPermission();
     toast(p==="granted"
-      ? "Notifications allowed. Scratch will alert you here when it is open or reopened."
+      ? "Notifications allowed. Due reminders will notify on this device while Scratch or its service worker is running; fully-closed alerts need a push server (not live yet)."
       : "Notifications not allowed. Reminders will still appear in chat when Scratch opens.");
   } catch { toast("Could not ask for notifications here"); }
 }
@@ -681,7 +644,7 @@ function landing() {
 function authView(mode) {
   const isReg = mode==="register", isReset = mode==="reset", isConfirm = mode==="reset-confirm";
   const title = isReg ? "Create your Scratch" : isReset ? "Reset password" : isConfirm ? "Set new password" : "Welcome back";
-  const sub = isReg ? "Your second self starts here. Free plan, no card needed."
+  const sub = isReg ? "Meet your voice-first second self. Free plan, no card needed."
     : isReset ? "We will email you a secure reset link."
     : isConfirm ? "Choose a strong new password."
     : "Scratch kept your place. Log in and continue.";
@@ -707,7 +670,7 @@ function authView(mode) {
     </p>
     <div class="divider">or</div>
     <button class="btn ghost" style="width:100%" data-act="local">Continue on this device without account</button>
-    <p class="muted small" style="text-align:center">Device mode keeps data only in this browser. Account mode syncs privately to your Scratch account.</p>
+    <p class="muted small" style="text-align:center">Scratch is an AI companion, not a human or therapist. Nothing sends without your approval. Device mode keeps data only in this browser; account mode syncs privately.</p>
   </div></div></main>`;
 }
 function legalView(kind) {
@@ -904,6 +867,7 @@ const SUGGESTIONS = ["Make my morning brief","Add a goal: land a paid remote rol
   "Create a CV for me","Tell me a story","I spent 20 cedis on transport","What can you do?"];
 function chatView() {
   const empty = !S.chat.length;
+  if (empty) loadBriefingConnectors();
   const msgs = S.chat;
   let lastAssistant=-1;
   msgs.forEach((m,i)=>{ if(m.role!=="user") lastAssistant=i; });
@@ -913,7 +877,8 @@ function chatView() {
       <h2>${esc(greeting())}</h2>
       <p class="muted">I am ${esc(S.personName)}, your second self. Ask me to do work right here. I prepare, you approve.</p>
       <div class="suggest">${SUGGESTIONS.slice(0,6).map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
-    </div>`:""}
+    </div>
+    <div class="chat-briefing">${dailyBriefingHTML(true)}</div>`:""}
   <div class="chat-list ${empty?"chat-list-empty":""}" id="chat-list">
     ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img loading="lazy" decoding="async" src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions">${m.role!=="user"?`<button class="react-btn" data-msg-read="${i}" aria-label="Read aloud" title="Read aloud">${icon("volume",16)}</button>`:""}${i===lastAssistant && i===msgs.length-1?`<button class="react-btn" data-msg-regen="${i}" aria-label="Regenerate reply" title="Regenerate">${icon("refresh",15)}</button>`:""}<button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
   ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="typing"><i></i><i></i><i></i></span></div>`:""}
@@ -947,7 +912,9 @@ async function geminiReply(prompt, mode="chat") {
 
 /* ---------- v13 research + connected accounts in chat ---------- */
 function isResearchText(t) {
-  return /^(search for|search the web|research|latest news|news on|find the latest|what is the latest|what's the latest|look up)\b/i.test(String(t||"").trim());
+  const x=String(t||"").trim().toLowerCase();
+  return /^(search|research|look up|find)\b/.test(x) ||
+    /\b(today|latest|trending|trendy|news|current|currently|now|this week|weather|forecast|price|prices|cost of|how much is|exchange rate|bitcoin|crypto|stock|score|who won|jobs?|hiring|vacanc|election|release date|near me|open now|happening)\b/.test(x);
 }
 function formatSources(data) {
   const src=(data&&data.sources)||[];
@@ -1095,7 +1062,7 @@ async function handleIntent(text) {
   if (parsedReminder) {
     const r={id:uid(),title:parsedReminder.title,dueAt:parsedReminder.dueAt.toISOString(),
              status:"active",createdAt:new Date().toISOString(),notifiedAt:""};
-    S.reminders=[r,...(S.reminders||[])].slice(0,100);
+    S.reminders=[r,...(S.reminders||[])].slice(0,100); scheduleNextReminder();
     return done("Reminder set. I will surface it here when Scratch is open or reopened — no push server yet, so I cannot promise an alert while the app is fully closed.",
       {icon:"bell",title:"Reminder · "+fmtWhen(r.dueAt),body:r.title,actions:reminderActions(r)});
   }
@@ -1572,18 +1539,106 @@ function approvalsView() {
     <button class="btn small" data-reject="${i}">Reject</button></div>`:""}
     </article>`).join("") : `<div class="item muted">Nothing waiting. Drafts, external reactions and browser submissions will appear here for your exact approval.</div>`}</div>`);
 }
+
+/* ---------- v17 daily briefing: real local/synced data, honest empties ---------- */
+let briefingConnState = null, briefingConnLoading = false;
+function briefingData() {
+  const now=new Date(), today=now.toISOString().slice(0,10);
+  const startToday=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const endToday=new Date(startToday.getTime()+86400000);
+  const goalsDue=(S.goals||[]).filter(g=>(g.progress||0)<100 && g.deadline && new Date(g.deadline+"T23:59:59")<endToday)
+    .sort((a,b)=>String(a.deadline).localeCompare(String(b.deadline)));
+  const goalsNext=(S.goals||[]).filter(g=>(g.progress||0)<100 && !goalsDue.includes(g))
+    .sort((a,b)=>String(a.deadline||"9999").localeCompare(String(b.deadline||"9999"))).slice(0,3);
+  const rems=activeReminders();
+  const remsToday=rems.filter(r=>new Date(r.dueAt)<endToday);
+  const month=today.slice(0,7);
+  const moneyMonth=(S.money||[]).filter(m=>String(m.date||"").startsWith(month));
+  const inc=moneyMonth.filter(m=>m.type==="income").reduce((a,m)=>a+ +m.amount,0);
+  const exp=moneyMonth.filter(m=>m.type==="expense").reduce((a,m)=>a+ +m.amount,0);
+  const hide=S.settings.hideMoney, show=n=>hide?"••••":moneyFmt(n);
+  return {today,goalsDue,goalsNext,rems,remsToday,inc,exp,show,
+    approvals:(S.approvals||[]).filter(a=>a.status==="waiting"),
+    openWork:(S.work||[]).filter(w=>w.status!=="done")};
+}
+function connectorStatusHTML() {
+  if (!S.user || S.localMode) return `<p class="muted small">Device mode — connectors need a Scratch account. <button class="btn small" data-go="connections">Connect accounts</button></p>`;
+  if (!briefingConnState) return `<p class="muted small">Checking connected accounts…</p>`;
+  const ps=briefingConnState.providers||[];
+  const connected=ps.filter(x=>x.connected), setup=ps.filter(x=>x.setupRequired);
+  if (!connected.length) return `<p class="muted small">No accounts connected yet${setup.length?" (founder setup needed for "+setup.length+")":""}. Gmail, Calendar and Drive will appear here once connected.</p>
+    <div class="row"><button class="btn small primary" data-go="connections">Open Connections</button></div>`;
+  return `<p class="muted small">${connected.map(x=>esc(x.label||x.name)).join(" · ")} connected (read-only).</p>
+    <div class="row"><button class="btn small" data-prompt="Check my connected accounts">Check accounts</button><button class="btn small" data-go="connections">Connections</button></div>`;
+}
+async function loadBriefingConnectors() {
+  if (!S.user || S.localMode || briefingConnLoading || briefingConnState) return;
+  briefingConnLoading=true;
+  try { const d=await api("/api/connections",{allowError:true}); if(d.ok) briefingConnState=d; else briefingConnState={providers:[]}; }
+  catch { briefingConnState={providers:[]}; }
+  briefingConnLoading=false;
+  if (["brief","chat"].includes(view)) render();
+}
+const LIVE_CHIPS=["What's trending today?","Latest Ghana tech news today","Weather in Bimbilla today","Remote Flutter jobs posted this week"];
+function dailyBriefingHTML(compact=false) {
+  const d=briefingData();
+  const dateLabel=new Date().toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"});
+  const priority=d.approvals.length?d.approvals.length+" approval(s) waiting for you"
+    :d.remsToday.length?"Reminder: "+d.remsToday[0].title
+    :d.goalsDue.length?"Goal due: "+d.goalsDue[0].title
+    :d.openWork.length?d.openWork[0].title:"Set one clear goal for today";
+  const list=(items,empty,fmt)=>items.length?`<ul class="ticks">${items.map(fmt).join("")}</ul>`:`<p class="muted small">${empty}</p>`;
+  return `<section class="card briefing-card" aria-label="Daily briefing">
+    <div class="row between"><div><div class="eyebrow">Daily briefing</div><h2>${esc(greeting())}</h2>
+    <p class="muted small">${esc(dateLabel)} · Priority: <b style="color:var(--text)">${esc(priority)}</b></p></div>
+    <span class="chip">${d.openWork.length} open work</span></div>
+    <div class="brief-grid">
+      <div class="brief-cell"><h3>${icon("goal",16)} Goals due</h3>
+        ${list(d.goalsDue.slice(0,4),"No goals due today. "+(d.goalsNext.length?"Next: "+esc(d.goalsNext[0].title):"Add one clear goal."),g=>`<li>${esc(g.title)} — ${g.progress||0}% · due ${esc(g.deadline)}</li>`)}
+        <button class="btn small" data-go="goals">Goals</button></div>
+      <div class="brief-cell"><h3>${icon("bell",16)} Reminders today</h3>
+        ${list(d.remsToday.slice(0,4),"No reminders due today. Say: Remind me tomorrow at 7am to plan my day.",r=>`<li>${esc(r.title)} — ${esc(new Date(r.dueAt).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))}${r.status==="due"?" · due now":""}</li>`)}
+        <button class="btn small" data-go="brief">Reminders</button></div>
+      <div class="brief-cell"><h3>${icon("money",16)} Money this month</h3>
+        ${(S.money||[]).length?`<p class="muted small">Net <b style="color:var(--text)">${d.show(d.inc-d.exp)}</b> · Income ${d.show(d.inc)} · Expenses ${d.show(d.exp)}<br>Tracked entries only, not a bank balance.</p>`
+          :`<p class="muted small">No money entries yet. Say: I spent 20 cedis on transport.</p>`}
+        <button class="btn small" data-go="money">Money</button></div>
+      <div class="brief-cell"><h3>${icon("link",16)} Connected accounts</h3><div id="brief-connectors">${connectorStatusHTML()}</div></div>
+    </div>
+    <h3 style="margin:14px 0 8px">${icon("search",16)} Live now</h3>
+    <div class="suggest" style="justify-content:flex-start">${LIVE_CHIPS.map(q=>`<button class="suggest-chip" data-prompt="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    ${compact?"":`<div class="row" style="margin-top:14px"><button class="btn primary" data-act="brief-plan">Generate today plan</button><button class="btn" data-go="work">Open work</button><button class="btn" data-go="approvals">Approvals (${d.approvals.length})</button></div>
+    <div id="brief-plan-out">${window.__briefPlan?`<p style="white-space:pre-wrap">${esc(window.__briefPlan)}</p>`:""}</div>`}
+  </section>`;
+}
+function remindersPanelHTML() {
+  const rems=activeReminders();
+  const perm=(typeof Notification!=="undefined")?Notification.permission:"unsupported";
+  return `<section class="card" style="margin-top:14px" aria-label="Reminders">
+    <div class="row between"><h3>${icon("bell",17)} Reminders</h3><span class="chip">${rems.length} active</span></div>
+    <p class="muted small">Reminders fire in-app and as a device notification while Scratch or its service worker is running. Alerts while the app is fully closed need a push server, which is not live yet — due reminders surface on reopen.</p>
+    ${perm==="default"?`<button class="btn small primary" data-reminder-notify="1">Allow notifications</button>`
+      :perm==="granted"?`<p class="muted small">Notifications allowed on this device.</p>`
+      :perm==="denied"?`<p class="muted small">Notifications blocked in browser settings. In-app reminders still work.</p>`
+      :`<p class="muted small">Notifications not supported in this browser. In-app reminders still work.</p>`}
+    <form id="reminder-form" style="margin-top:12px">
+      <label class="field">Remind me to<input class="input" id="reminder-title" required placeholder="Plan my day"></label>
+      <label class="field">When<input class="input" id="reminder-when" type="datetime-local" required></label>
+      <button class="btn primary" style="width:100%">Set reminder</button></form>
+    <div class="list" style="margin-top:12px">${rems.length?rems.map(r=>`
+      <article class="item"><b>${esc(r.title)}</b><p class="muted small">${esc(fmtWhen(r.dueAt))}${r.status==="due"?" · due now":""}</p>
+      <div class="row"><button class="btn small" data-reminder-done="${esc(r.id)}|-1">Done</button>
+      <button class="btn small" data-reminder-snooze="${esc(r.id)}|-1">Snooze 1 hour</button>
+      <button class="btn small danger" data-reminder-cancel="${esc(r.id)}|-1">Cancel</button></div></article>`).join("")
+      :`<div class="item muted">No active reminders.</div>`}</div>
+  </section>`;
+}
 function briefView() {
-  const waiting = S.approvals.filter(a=>a.status==="waiting").length;
-  const open = S.work.filter(w=>w.status!=="done");
-  return shell(`<div class="card" style="margin-top:16px">
-    <div class="eyebrow">Morning brief</div><h2>${esc(greeting())}</h2>
-    <p class="muted">Priority: <b style="color:var(--text)">${esc(waiting?waiting+" approval(s) waiting":open[0]?.title||"Set one clear goal for today")}</b></p>
-    <ul class="ticks"><li>${open.length} open work item(s)</li><li>${S.goals.length} goal(s) tracked</li>
-    <li>${S.documents.length} document(s) ready</li><li>Connected mail appears here after you connect Gmail</li></ul>
-    <div class="row"><button class="btn primary" data-act="brief-plan">Generate today plan</button><button class="btn" data-go="work">Open work</button><button class="btn" data-go="approvals">Approvals</button></div>
-    ${(S.followUps||[]).length?`<h3 style="margin-top:16px">Follow-ups</h3><ul class="ticks">${S.followUps.map(f=>`<li>${esc(f.title)} — ${esc(f.date||"")}</li>`).join("")}</ul>`:""}
-    <div id="brief-plan-out">${window.__briefPlan?`<p style="white-space:pre-wrap">${esc(window.__briefPlan)}</p>`:""}</div>
-  </div>`);
+  loadBriefingConnectors();
+  const d=briefingData();
+  return shell(`<div style="margin-top:16px">${dailyBriefingHTML(false)}
+    ${(S.followUps||[]).length?`<div class="card" style="margin-top:14px"><h3>Follow-ups</h3><ul class="ticks">${S.followUps.map(f=>`<li>${esc(f.title)} — ${esc(f.date||"")}</li>`).join("")}</ul></div>`:""}
+    ${remindersPanelHTML()}</div>`);
 }
 function peopleMemoryView(kind) {
   const isPeople = kind==="people";
@@ -1607,6 +1662,7 @@ function browserView() {
     <label class="field">Task Scratch or enter a site<input class="input" id="browser-input" placeholder="Check my LinkedIn messages — or example.com"></label>
     <button class="btn primary" style="width:100%">${icon("globe",17)} Open browser and do it</button>
     <p class="muted small">Scratch opens the browser itself and you watch. It stops for your approval before sending, posting, submitting, buying, deleting or reacting.</p>
+    ${(!t||t.status==="backend_required")?`<div class="notice"><b>Worker not connected.</b> Cloud Browser needs the separate worker service deployed and BROWSER_WORKER_URL set on the server. Until then Scratch will not fake browsing — tasks are saved and live search still works in chat.</div>`:""}
   </form>
   <div class="viewport" id="browser-viewport" style="margin-top:14px">
     ${t?.screenshot ? `<img loading="lazy" decoding="async" src="${t.screenshot}" alt="Live browser page">`
@@ -2013,7 +2069,7 @@ function bind() {
   reminderBtn("data-reminder-cancel",(id,idx)=>{
     const r=(S.reminders||[]).find(x=>x.id===id); if(r) r.status="cancelled";
     if (idx>=0 && S.chat[idx]?.card) S.chat[idx].card={icon:"bell",title:"Reminder cancelled",body:r?r.title:"",actions:[{label:"Show reminders",prompt:"Show my reminders"}]};
-    save(); render(); toast("Reminder cancelled");
+    save(); scheduleNextReminder(); render(); toast("Reminder cancelled");
   });
   reminderBtn("data-reminder-done",(id,idx)=>{
     const r=(S.reminders||[]).find(x=>x.id===id); if(r) r.status="done";
@@ -2024,7 +2080,7 @@ function bind() {
     const r=(S.reminders||[]).find(x=>x.id===id);
     if (r){ r.status="active"; r.notifiedAt=""; r.dueAt=new Date(Date.now()+3600000).toISOString(); }
     if (idx>=0 && S.chat[idx]?.card && r) S.chat[idx].card={icon:"bell",title:"Snoozed · "+fmtWhen(r.dueAt),body:r.title,actions:reminderActions(r)};
-    save(); render(); toast("Snoozed 1 hour");
+    save(); scheduleNextReminder(); render(); toast("Snoozed 1 hour");
   });
   $$("[data-reminder-notify]").forEach(b=>b.onclick=()=>enableReminderNotifications());
   $$("[data-chat-retry]").forEach(b=>b.onclick=async ()=>{ const t=window.__chatRetryText; window.__chatError=""; if(S.chat.length && S.chat[S.chat.length-1].role==="user" && S.chat[S.chat.length-1].content===t) S.chat.pop(); await sendChat(t, window.__chatRetryMode||"chat"); render(); });
@@ -2210,6 +2266,12 @@ function bind() {
   if (budgetForm) budgetForm.onsubmit=e=>{ e.preventDefault(); const cat=$("#budget-cat").value.trim(), limit=+$("#budget-limit").value;
     if(cat&&limit>0){ S.budgets[cat]=limit; save(); render(); } };
   $$("[data-money-delete]").forEach(b=>b.onclick=()=>{ S.money=S.money.filter(m=>m.id!==b.dataset.moneyDelete); save(); render(); });
+  const reminderForm=$("#reminder-form");
+  if (reminderForm) reminderForm.onsubmit=e=>{ e.preventDefault();
+    const title=$("#reminder-title").value.trim(), when=new Date($("#reminder-when").value);
+    if(!title||isNaN(when)){ toast("Add a title and a valid time"); return; }
+    S.reminders=[{id:uid(),title,dueAt:when.toISOString(),status:"active",createdAt:new Date().toISOString()},...(S.reminders||[])].slice(0,100);
+    save(); scheduleNextReminder(); render(); toast("Reminder set for "+fmtWhen(when.toISOString())); };
   const workForm=$("#work-form");
   if (workForm) workForm.onsubmit=e=>{ e.preventDefault();
     S.work.unshift({id:uid(),title:$("#work-title").value,status:"needs",note:""}); save(); render(); };
@@ -2278,7 +2340,7 @@ function showUpdatePrompt(worker) {
   if ($("#update-banner")) return;
   const bar = document.createElement("div");
   bar.className = "update-banner"; bar.id = "update-banner";
-  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load Scratch v13 — + actions, slash commands, reminders, research and connected accounts. Your data stays safe.</div></div>
+  bar.innerHTML = `${logoSVG(38)}<div style="flex:1;min-width:0"><b>New Scratch version ready</b><div class="muted small">Tap Update to load Scratch v17 — daily briefing, firing reminders and cloud browser worker. Your data stays safe.</div></div>
     <button class="btn ghost small" id="update-later">Later</button>
     <button class="btn primary small" id="update-now">Update</button>`;
   document.body.appendChild(bar);
@@ -2288,7 +2350,7 @@ function showUpdatePrompt(worker) {
 async function registerSW() {
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js?v=13", {updateViaCache:"none"});
+    const reg = await navigator.serviceWorker.register("/sw.js?v=17", {updateViaCache:"none"});
     reg.update().catch(()=>{});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(()=>{}); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdatePrompt(reg.waiting);
@@ -2324,10 +2386,16 @@ addEventListener("scratch-installed", () => { toast("Scratch installed"); render
   /* Reopen rule: logged-in or device-mode users land in chat, never home. */
   if ((S.user || S.localMode) && view==="landing") view="chat";
   if (params.get("billing")) toast("Billing return received. Plan updates after payment confirmation.");
+  const remDone=params.get("reminderDone"), remSnooze=params.get("reminderSnooze");
+  if (remDone) applyReminderAction(remDone,"done");
+  if (remSnooze) applyReminderAction(remSnooze,"snooze");
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",e=>{
+    if (e.data && e.data.type==="scratch-reminder-action") applyReminderAction(e.data.reminderId, e.data.action);
+  });
   render();
   hideSplash();
-  checkDueReminders();
-  if (!reminderTimer) reminderTimer=setInterval(checkDueReminders,60000);
+  checkDueReminders(); scheduleNextReminder();
+  if (!reminderTimer) reminderTimer=setInterval(checkDueReminders,30000);
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) checkDueReminders(); });
   const conn=params.get("connected"), connErr=params.get("connection_error");
   if (conn) { view="connections"; render(); toast("Connected: "+conn); history.replaceState({},"","/"); }

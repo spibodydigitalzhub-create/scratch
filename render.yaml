@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: scratch-browser-worker
+    runtime: docker
+    rootDir: worker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: BROWSER_WORKER_TOKEN
+        sync: false
