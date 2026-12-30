@@ -1,9 +1,9 @@
 /* Scratch PWA service worker.
    Offline app shell only. API, auth and private data are NEVER cached. */
-const VERSION = "v13"; /* + actions, slash, reminders, research, connections: versioned shell, code is network-first */
+const VERSION = "v14"; /* + actions, slash, reminders, research, connections: versioned shell, code is network-first */
 const CACHE = "scratch-public-" + VERSION;
 const SHELL = [
-  "/", "/index.html", "/styles.css?v=13", "/app.js?v=13", "/manifest.webmanifest",
+  "/", "/index.html", "/styles.css?v=14", "/app.js?v=14", "/manifest.webmanifest",
   "/assets/logo.svg", "/assets/icon.svg", "/assets/og-image.png",
   "/assets/icons/icon-192.png", "/assets/icons/icon-512.png",
   "/assets/icons/icon-maskable-192.png", "/assets/icons/icon-maskable-512.png",

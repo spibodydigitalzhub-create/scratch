@@ -4,6 +4,7 @@ const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const esc = (s="") => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36);
+const debounce=(fn,ms=180)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}};
 const moneyFmt = (n, cur="GHS") => { try { return new Intl.NumberFormat("en",{style:"currency",currency:cur}).format(n||0); } catch { return cur+" "+Number(n||0).toFixed(2); } };
 
 const ICONS = {
@@ -56,9 +57,9 @@ addEventListener("error", (e) => {
 }, true);
 
 const PEOPLE = {
-  woman:{label:"Woman", skin:"#8a5636", skinLight:"#a9714a", skinShadow:"#6e4025", hair:"#17100b", hairLight:"#3a2618", cloth:"#23232c", style:"waves"},
-  man:{label:"Man", skin:"#7c4c2c", skinLight:"#99643c", skinShadow:"#5f3820", hair:"#100b08", hairLight:"#2c1e13", cloth:"#1b1b22", style:"crop"},
-  neutral:{label:"Neutral", skin:"#96633e", skinLight:"#b38055", skinShadow:"#774a2a", hair:"#20140d", hairLight:"#45301d", cloth:"#2a2a33", style:"curls"}
+  woman:{label:"Amara · warm & sharp",trait:"Warm, organised, notices feelings early", skin:"#8a5636", skinLight:"#a9714a", skinShadow:"#6e4025", hair:"#17100b", hairLight:"#3a2618", cloth:"#23232c", style:"waves"},
+  man:{label:"Kwame · calm & direct",trait:"Calm, practical, gets things done", skin:"#7c4c2c", skinLight:"#99643c", skinShadow:"#5f3820", hair:"#100b08", hairLight:"#2c1e13", cloth:"#1b1b22", style:"crop"},
+  neutral:{label:"Noa · curious & gentle",trait:"Curious, gentle, creative thinker", skin:"#96633e", skinLight:"#b38055", skinShadow:"#774a2a", hair:"#20140d", hairLight:"#45301d", cloth:"#2a2a33", style:"curls"}
 };
 /* Serious, elegant illustrated presence — refined portrait, calm premium
    lighting, subtle breathing/blink/mouth. Never childish cartoon. */
@@ -643,7 +644,7 @@ function landing() {
     </div>
     <div class="person-stage">
       <div class="aura">${personSVG(S.person, S.emotion)}</div>
-      <div><h3>${esc(S.personName)} is here with you</h3><p class="muted" style="margin:0">Knows when you are sad. Celebrates when you are happy. Works when you rest.</p></div>
+      <div><h3>${esc(S.personName)} is here with you</h3><p class="muted" style="margin:0">An AI companion with a consistent personality, memory and voice — honest that it is AI, here to help you think, plan and get work done.</p></div>
       <div class="row">${Object.entries(PEOPLE).map(([k,v])=>`<button class="btn small ${S.person===k?"primary":""}" data-person="${k}">${v.label}</button>`).join("")}</div>
     </div>
   </section>
@@ -914,7 +915,7 @@ function chatView() {
       <div class="suggest">${SUGGESTIONS.slice(0,6).map(p=>`<button class="suggest-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
     </div>`:""}
   <div class="chat-list ${empty?"chat-list-empty":""}" id="chat-list">
-    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions">${m.role!=="user"?`<button class="react-btn" data-msg-read="${i}" aria-label="Read aloud" title="Read aloud">${icon("volume",16)}</button>`:""}${i===lastAssistant && i===msgs.length-1?`<button class="react-btn" data-msg-regen="${i}" aria-label="Regenerate reply" title="Regenerate">${icon("refresh",15)}</button>`:""}<button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
+    ${msgs.map((m,i)=>`<div class="msg ${m.role==="user"?"me":"scratch"}" data-msg="${i}">${m.role!=="user"?`<span class="who">${logoSVG(16)} ${esc(S.personName)}</span>`:""}${msgTextHTML(m)}${(m.attachments||[]).map(a=>a.dataUrl&&a.mimeType?.startsWith("image/")?`<img loading="lazy" decoding="async" src="${a.dataUrl}" alt="${esc(a.name)}">`:`<div class="chip" style="margin-top:8px">${esc(a.name)}</div>`).join("")}${cardHTML(m,i)}${Object.entries(m.reactions||{}).filter(([,n])=>n>0).length?`<div class="reaction-counts">${Object.entries(m.reactions).filter(([,n])=>n>0).map(([r,n])=>`<span>${r} ${n}</span>`).join("")}</div>`:""}<div class="msg-actions">${m.role!=="user"?`<button class="react-btn" data-msg-read="${i}" aria-label="Read aloud" title="Read aloud">${icon("volume",16)}</button>`:""}${i===lastAssistant && i===msgs.length-1?`<button class="react-btn" data-msg-regen="${i}" aria-label="Regenerate reply" title="Regenerate">${icon("refresh",15)}</button>`:""}<button class="react-btn" data-msg-copy="${i}" aria-label="Copy" title="Copy">${icon("copy",15)}</button><button class="react-btn" data-react-toggle="${i}" aria-label="React" title="React">${icon("smile",16)}</button><button class="react-btn" data-msg-save="${i}" aria-label="Save to memory" title="Save to memory">${icon("brain",15)}</button></div><div class="reactions" id="react-${i}" hidden>${["❤️","👍","😂","😢","🔥"].map(r=>`<button data-react="${i}|${r}" aria-label="React ${r}">${r}</button>`).join("")}</div></div>`).join("")}
   ${chatBusy?`<div class="msg scratch"><span class="who">${logoSVG(16)} ${esc(S.personName)}</span><span class="typing"><i></i><i></i><i></i></span></div>`:""}
   </div>
   <div class="composer-dock">
@@ -1608,7 +1609,7 @@ function browserView() {
     <p class="muted small">Scratch opens the browser itself and you watch. It stops for your approval before sending, posting, submitting, buying, deleting or reacting.</p>
   </form>
   <div class="viewport" id="browser-viewport" style="margin-top:14px">
-    ${t?.screenshot ? `<img src="${t.screenshot}" alt="Live browser page">`
+    ${t?.screenshot ? `<img loading="lazy" decoding="async" src="${t.screenshot}" alt="Live browser page">`
       : `<div style="padding:24px"><div style="color:var(--orange)">${icon("globe",42)}</div>
          <h3>${esc(t?.statusLabel || "Browser ready")}</h3>
          <p style="color:#bbb">${esc(t?.message || "Give Scratch a task above. The page will appear here as it works.")}</p></div>`}
@@ -2242,11 +2243,11 @@ function bind() {
   const fbConsent=$("#feedback-consent");
   if (fbConsent) fbConsent.onchange=()=>{ S.settings.feedbackConsent=fbConsent.checked; save(false); toast("Saved"); };
   const menuSearch=$("#menu-search");
-  if (menuSearch) menuSearch.oninput=()=>{
+  if (menuSearch) menuSearch.oninput=debounce(()=>{
     const q=menuSearch.value.toLowerCase();
     $$("#menu-list .menu-row").forEach(r=>r.style.display=r.dataset.search.includes(q)?"":"none");
     $$("#menu-list .menu-group").forEach(g=>g.style.display=q?"none":"");
-  };
+  },120);
 }
 /* uploads */
 $("#file-picker").addEventListener("change", async (e)=>{
